@@ -1,0 +1,14 @@
+{
+  "train": {
+    "center": [1.5, 0.0],
+    "left": [1.5, 0.2],
+    "right": [1.5, -0.2]
+  },
+  "evaluation": {
+    "near_left": [1.25, 0.15],
+    "near_right": [1.25, -0.15],
+    "far_center": [1.75, 0.0],
+    "far_left": [1.75, 0.25],
+    "far_right": [1.75, -0.25]
+  }
+}

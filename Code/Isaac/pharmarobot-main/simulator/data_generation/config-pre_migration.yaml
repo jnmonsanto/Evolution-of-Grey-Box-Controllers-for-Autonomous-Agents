@@ -1,0 +1,70 @@
+isaacsim.replicator.agent:
+  version: 0.7.0
+  character:
+    asset_path: https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.0/Isaac/People/Characters/
+    command_file: /mnt/Data/DEI/MEI/2026-2027/Dissertação/Code/Isaac/pharmarobot-main/simulator/data_generation/command.txt
+    filters:
+    - medical
+    navigation_area:
+    - Walkable
+    num: 32
+    spawn_area:
+    - Walkable
+  global:
+    seed: 123456
+    simulation_length: 1800
+  replicator:
+    writer: IRABasicWriter
+    parameters:
+      object_info_bounding_box_2d_tight: true
+      object_info_bounding_box_2d_loose: true
+      object_info_bounding_box_3d: true
+      agent_info_skeleton_data: false
+      output_dir: /mnt/Data/DEI/MEI/2026-2027/Dissertação/Code/Isaac/pharmarobot-main/test_output
+      semantic_filter_predicate: class:character|robot;id:*
+      image_output_format: png
+      rgb: true
+      camera_params: true
+      semantic_segmentation: true
+      instance_id_segmentation: true
+      instance_segmentation: true
+      distance_to_camera: true
+      distance_to_image_plane: true
+      colorize_depth: true
+      colorize_semantic_segmentation: true
+      colorize_instance_id_segmentation: true
+      colorize_instance_segmentation: true
+      occlusion: false
+      normals: false
+      motion_vectors: false
+      pointcloud: true
+      pointcloud_include_unlabelled: true
+      use_common_output_dir: false
+  response:
+    response_list:
+    - CommandResponse:
+        name: default response
+        priority: 1
+        pick_agent: first_available
+        resume: true
+        position: (0,0,0)
+        trigger:
+          type: time
+          time: 5.0
+        commands: []
+  robot:
+    command_file: /mnt/Data/DEI/MEI/2026-2027/Dissertação/Code/Isaac/pharmarobot-main/simulator/data_generation/robot_command.txt
+    iw_hub_num: 0
+    navigation_area:
+    - Walkable
+    nova_carter_num: 1
+    spawn_area:
+    - Walkable
+    write_data: false
+  scene:
+    asset_path: https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.0/Isaac/Environments/Hospital/hospital.usd
+  sensor:
+    camera_list:
+    - /World/Robots/Nova_Carter/chassis_link/sensors/front_hawk/left/camera_left
+  event:
+    event_list: []

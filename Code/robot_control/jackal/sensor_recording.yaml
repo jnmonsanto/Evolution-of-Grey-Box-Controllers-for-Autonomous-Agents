@@ -1,0 +1,19 @@
+# Companion to IRA config.yaml, not an IRA writer configuration.
+# Paths are relative to this file; generated bags stay in ignored test_output.
+output_root: ../../Isaac/pharmarobot-main/test_output/sensor_bags
+ira_config: ../../Isaac/pharmarobot-main/simulator/data_generation/config_jackal.yaml
+topics:
+  - /clock
+  - /tf
+  - /tf_static
+  - /rgb
+  - /camera_info
+  - /depth
+  - /laser_scan
+  - /point_cloud
+  - /odom
+  - /cmd_vel
+# Recorder waits for these if added later; their presence is not claimed.
+optional_topics:
+  - /imu
+  - /joint_states

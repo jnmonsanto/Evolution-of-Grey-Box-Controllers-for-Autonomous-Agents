@@ -1,0 +1,14 @@
+<launch>
+  <arg name="ouster_ip" default="169.254.19.201" />
+
+  <arg name="flir_dev" default="/dev/flir_boson" /> 
+
+  <node pkg="pharma_bringup" type="start_boson_web.sh" name="flir_driver" args="$(arg flir_dev)" output="screen" />
+
+  <node pkg="pharma_bringup" type="start_cams.sh" name="ximea_driver" output="screen" />
+
+  <node pkg="pharma_bringup" type="start_d455_web.sh" name="realsense_driver" output="screen" />
+
+  <node pkg="pharma_bringup" type="start_ouster_web.sh" name="ouster_driver" args="$(arg ouster_ip)" output="screen" />
+  
+</launch>

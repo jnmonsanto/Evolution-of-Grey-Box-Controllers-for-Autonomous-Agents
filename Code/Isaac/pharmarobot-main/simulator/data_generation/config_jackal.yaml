@@ -1,0 +1,56 @@
+# Camera export only; LiDAR/odometry/TF/clock are captured via sensor_recording.yaml
+# and Code/robot_control/jackal/recording/record_sensors.py. Camera pointcloud is not RTX LiDAR.
+isaacsim.replicator.agent:
+  version: 1.6.0
+
+  seed: 123456
+  simulation_duration: 300 # 1800
+
+  environment:
+    base_stage_asset_path: "/mnt/Data/DEI/MEI/2026-2027/Dissertação/Code/Isaac/pharmarobot-main/simulator/bringup/Jackal/Jackal+Default_Hospital/jackal_DefauftHO.usd"
+
+  character:
+    groups:
+      medical:
+        num: 32
+        asset_path: Isaac/People/Characters/
+        spawn_areas:
+          - Walkable
+        routines:
+          - wander:
+              weight: 1.0
+              repeat: 1
+              walk:
+                navigation_areas:
+                  - Walkable
+
+  replicator:
+    writers:
+      IRABasicWriter:
+        sensor_prim_list:
+          - "/root/hospital/jackal/base_link/bumblebee_stereo_camera_frame/bumblebee_stereo_right_frame/bumblebee_stereo_right_camera"
+
+        output_dir: "/mnt/Data/DEI/MEI/2026-2027/Dissertação/Code/Isaac/pharmarobot-main/test_output"
+        image_output_format: png
+        rgb: true
+
+        camera_params: true
+        object_info_bounding_box_2d_tight: false
+        object_info_bounding_box_2d_loose: false
+        object_info_bounding_box_3d: false
+        agent_info_skeleton_data: false
+        semantic_segmentation: false
+        instance_id_segmentation: false
+        instance_segmentation: false
+        distance_to_camera: true
+        distance_to_image_plane: true
+        colorize_depth: false
+        colorize_semantic_segmentation: false
+        colorize_instance_id_segmentation: false
+        colorize_instance_segmentation: false
+        occlusion: false
+        normals: false
+        motion_vectors: false
+        pointcloud: false
+        pointcloud_include_unlabelled: false
+        use_common_output_dir: false

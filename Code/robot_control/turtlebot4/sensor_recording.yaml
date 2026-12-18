@@ -1,0 +1,13 @@
+# Paths resolve against this file. IRA exports and bags use separate directories.
+output_root: ../../Isaac/pharmarobot-main/test_output/turtlebot4/sensor_bags
+ira_config: ../../Isaac/pharmarobot-main/simulator/data_generation/config.yaml
+topics:
+  - /clock
+  - /tf
+  - /tf_static
+  - /turtlebot4/cmd_vel
+  - /turtlebot4/odom
+  - /turtlebot4/scan
+  - /turtlebot4/rgb
+  - /turtlebot4/depth
+  - /turtlebot4/camera_info

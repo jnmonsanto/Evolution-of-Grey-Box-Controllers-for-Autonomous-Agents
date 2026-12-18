@@ -1,0 +1,73 @@
+"""Compact Meng-inspired perception for the shared PPO feature extractor."""
+
+import torch
+from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
+from torch import nn
+
+
+class CBAM(nn.Module):
+    def __init__(self, channels):
+        super().__init__()
+        self.channel = nn.Sequential(
+            nn.Conv2d(channels, channels // 8, 1), nn.ReLU(),
+            nn.Conv2d(channels // 8, channels, 1),
+        )
+        self.spatial = nn.Conv2d(2, 1, 7, padding=3)
+
+    def forward(self, x):
+        average = x.mean(dim=(2, 3), keepdim=True)
+        maximum = x.amax(dim=(2, 3), keepdim=True)
+        x = x * (self.channel(average) + self.channel(maximum)).sigmoid()
+        spatial = torch.cat((x.mean(dim=1, keepdim=True),
+                             x.amax(dim=1, keepdim=True)), dim=1)
+        return x * self.spatial(spatial).sigmoid()
+
+
+class EMA(nn.Module):
+    """Efficient multi-scale attention with grouped coordinate and local branches."""
+
+    def __init__(self, channels, groups=8):
+        super().__init__()
+        self.groups = groups
+        width = channels // groups
+        self.coordinate = nn.Conv2d(width, width, 1)
+        self.local = nn.Conv2d(width, width, 3, padding=1)
+        self.norm = nn.GroupNorm(width, width)
+
+    def forward(self, x):
+        batch, channels, height, width = x.shape
+        grouped = x.reshape(batch * self.groups, channels // self.groups, height, width)
+        along_height = grouped.mean(dim=3, keepdim=True)
+        along_width = grouped.mean(dim=2, keepdim=True).transpose(2, 3)
+        gates = self.coordinate(torch.cat((along_height, along_width), dim=2))
+        gate_h, gate_w = gates.split((height, width), dim=2)
+        coordinate = self.norm(grouped * gate_h.sigmoid() * gate_w.transpose(2, 3).sigmoid())
+        local = self.local(grouped)
+        coordinate_weights = coordinate.mean(dim=(2, 3)).softmax(dim=1).unsqueeze(1)
+        local_weights = local.mean(dim=(2, 3)).softmax(dim=1).unsqueeze(1)
+        attention = coordinate_weights @ local.flatten(2) + local_weights @ coordinate.flatten(2)
+        return (grouped * attention.reshape(-1, 1, height, width).sigmoid()).reshape_as(x)
+
+
+class MengFeatures(BaseFeaturesExtractor):
+    def __init__(self, observation_space):
+        super().__init__(observation_space, features_dim=130)
+        self.stem = nn.Sequential(
+            nn.Conv2d(1, 32, 3, stride=2, padding=1), nn.SiLU(),
+            nn.Conv2d(32, 64, 3, stride=2, padding=1), nn.SiLU(),
+        )
+        self.mbconv = nn.Sequential(
+            nn.Conv2d(64, 128, 1, bias=False), nn.BatchNorm2d(128), nn.SiLU(),
+            nn.Conv2d(128, 128, 3, padding=1, groups=128, bias=False),
+            nn.BatchNorm2d(128), nn.SiLU(),
+            nn.Conv2d(128, 64, 1, bias=False), nn.BatchNorm2d(64),
+        )
+        self.attention = nn.Sequential(CBAM(64), EMA(64))
+        self.embedding = nn.Sequential(
+            nn.AdaptiveAvgPool2d((4, 4)), nn.Flatten(), nn.Linear(1024, 128), nn.SiLU(),
+        )
+
+    def forward(self, obs):
+        features = self.stem(obs["lidar"])
+        features = self.embedding(self.attention(features + self.mbconv(features)))
+        return torch.cat((features, obs["goal"]), dim=1)

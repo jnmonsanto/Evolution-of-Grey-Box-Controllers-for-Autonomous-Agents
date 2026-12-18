@@ -1,0 +1,397 @@
+Character LookAround 2.92
+Character GoTo 19.9 18.18 0.0 _
+Character LookAround 2.72
+Character GoTo 2.75 11.47 0.0 _
+Character LookAround 2.66
+Character GoTo -11.27 10.14 0.0 _
+Character Idle 5.05
+Character LookAround 3.28
+Character GoTo -3.94 3.11 0.0 _
+Character_01 LookAround 2.62
+Character_01 Idle 5.32
+Character_01 Idle 4.51
+Character_01 LookAround 2.55
+Character_01 Idle 2.41
+Character_01 LookAround 2.16
+Character_01 Idle 5.01
+Character_01 Idle 4.68
+Character_01 Idle 3.56
+Character_01 LookAround 2.17
+Character_01 Idle 5.66
+Character_01 Idle 2.65
+Character_01 LookAround 3.19
+Character_01 Idle 3.93
+Character_01 LookAround 3.81
+Character_01 Idle 3.27
+Character_01 LookAround 3.67
+Character_02 LookAround 2.31
+Character_02 GoTo -30.42 23.18 0.0 _
+Character_02 Idle 3.82
+Character_02 LookAround 2.05
+Character_02 Idle 3.54
+Character_02 GoTo -41.1 28.72 0.0 _
+Character_02 Idle 3.12
+Character_02 GoTo -30.42 23.18 0.0 _
+Character_02 LookAround 2.08
+Character_02 GoTo -41.1 28.72 0.0 _
+Character_03 Idle 3.21
+Character_03 LookAround 2.05
+Character_03 GoTo -24.86 2.26 0.0 _
+Character_03 Idle 3.51
+Character_03 LookAround 2.15
+Character_03 GoTo -42.4 6.01 0.0 _
+Character_03 LookAround 3.18
+Character_03 Idle 3.51
+Character_03 GoTo -24.86 2.26 0.0 _
+Character_03 LookAround 2.56
+Character_03 GoTo -42.4 6.01 0.0 _
+Character_04 Idle 2.66
+Character_04 LookAround 2.46
+Character_04 Idle 5.52
+Character_04 GoTo -14.96 11.04 0.0 _
+Character_04 Idle 5.68
+Character_04 GoTo -1.72 4.29 0.0 _
+Character_04 Idle 5.05
+Character_04 GoTo 4.98 16.77 0.0 _
+Character_04 LookAround 3.9
+Character_04 GoTo 20.25 14.2 0.05 _
+Character_05 GoTo -13.49 13.68 0.0 _
+Character_05 LookAround 2.0
+Character_05 Idle 3.02
+Character_05 Idle 4.91
+Character_05 Idle 5.54
+Character_05 LookAround 2.93
+Character_05 Idle 2.98
+Character_05 LookAround 3.55
+Character_05 Idle 5.14
+Character_05 Idle 4.39
+Character_05 LookAround 3.67
+Character_05 Idle 4.71
+Character_05 LookAround 3.22
+Character_05 Idle 3.51
+Character_05 LookAround 3.08
+Character_05 Idle 2.93
+Character_06 Idle 4.9
+Character_06 GoTo -21.82 10.87 0.0 _
+Character_06 Idle 3.01
+Character_06 LookAround 3.03
+Character_06 GoTo -31.58 14.84 0.0 _
+Character_06 Idle 3.19
+Character_06 LookAround 3.12
+Character_06 Idle 4.12
+Character_06 GoTo -21.82 10.87 0.0 _
+Character_06 LookAround 2.34
+Character_06 Idle 3.23
+Character_07 LookAround 3.27
+Character_07 GoTo 19.6 8.99 0.0 _
+Character_07 LookAround 3.29
+Character_07 GoTo 8.67 12.79 0.0 _
+Character_07 LookAround 3.08
+Character_07 GoTo 19.6 8.99 0.0 _
+Character_07 LookAround 3.8
+Character_07 Idle 3.89
+Character_07 LookAround 3.53
+Character_07 GoTo 8.67 12.79 0.0 _
+Character_08 GoTo 17.8 15.93 0.0 _
+Character_08 Idle 2.51
+Character_08 LookAround 3.75
+Character_08 GoTo 4.03 9.07 0.0 _
+Character_08 Idle 5.81
+Character_08 LookAround 3.43
+Character_08 GoTo -5.02 3.96 0.0 _
+Character_08 Idle 5.02
+Character_08 LookAround 2.65
+Character_08 GoTo 4.03 9.07 0.0 _
+Character_09 Idle 3.17
+Character_09 Idle 3.46
+Character_09 LookAround 3.55
+Character_09 Idle 5.13
+Character_09 LookAround 2.51
+Character_09 Idle 2.6
+Character_09 LookAround 2.4
+Character_09 Idle 5.51
+Character_09 Idle 2.07
+Character_09 Idle 5.26
+Character_09 Idle 3.58
+Character_09 LookAround 3.86
+Character_09 Idle 4.17
+Character_09 LookAround 3.68
+Character_09 Idle 5.51
+Character_09 LookAround 3.07
+Character_09 Idle 5.03
+Character_10 LookAround 2.88
+Character_10 Idle 3.45
+Character_10 Idle 2.15
+Character_10 LookAround 2.33
+Character_10 Idle 2.61
+Character_10 LookAround 3.89
+Character_10 Idle 3.7
+Character_10 Idle 4.82
+Character_10 Idle 2.04
+Character_10 Idle 5.16
+Character_10 LookAround 2.4
+Character_10 Idle 5.68
+Character_10 LookAround 2.5
+Character_10 Idle 3.12
+Character_10 Idle 5.04
+Character_10 LookAround 3.4
+Character_10 Idle 5.62
+Character_11 Idle 4.38
+Character_11 GoTo -32.02 17.26 0.0 _
+Character_11 Idle 2.37
+Character_11 GoTo -25.21 18.71 0.0 _
+Character_11 LookAround 2.14
+Character_11 GoTo -32.02 17.26 0.0 _
+Character_11 LookAround 2.92
+Character_11 GoTo -25.21 18.71 0.0 _
+Character_11 LookAround 2.45
+Character_11 Idle 4.44
+Character_11 GoTo -32.02 17.26 0.0 _
+Character_11 LookAround 2.63
+Character_11 GoTo -25.21 18.71 0.0 _
+Character_12 Idle 2.39
+Character_12 Idle 3.82
+Character_12 Idle 5.36
+Character_12 LookAround 3.36
+Character_12 Idle 2.65
+Character_12 Idle 2.54
+Character_12 Idle 2.13
+Character_12 Idle 5.14
+Character_12 Idle 4.15
+Character_12 Idle 4.49
+Character_12 Idle 3.21
+Character_12 LookAround 2.14
+Character_12 Idle 4.95
+Character_12 Idle 2.93
+Character_12 Idle 4.4
+Character_12 Idle 5.04
+Character_12 Idle 4.65
+Character_13 LookAround 2.48
+Character_13 GoTo -11.13 0.72 0.0 _
+Character_13 Idle 4.78
+Character_13 GoTo -3.0 10.5 0.0 _
+Character_13 LookAround 3.24
+Character_13 GoTo -11.13 0.72 0.0 _
+Character_13 LookAround 2.33
+Character_13 GoTo -3.0 10.5 0.0 _
+Character_13 Idle 2.63
+Character_13 LookAround 3.09
+Character_14 GoTo -28.14 13.18 0.0 _
+Character_14 LookAround 3.97
+Character_14 GoTo -26.6 6.0 0.0 _
+Character_14 LookAround 3.33
+Character_14 GoTo -28.14 13.18 0.0 _
+Character_14 LookAround 2.46
+Character_14 GoTo -26.6 6.0 0.0 _
+Character_14 Idle 4.82
+Character_14 LookAround 2.03
+Character_14 Idle 5.99
+Character_14 LookAround 3.49
+Character_14 GoTo -28.14 13.18 0.0 _
+Character_15 Idle 3.2
+Character_15 LookAround 2.55
+Character_15 Idle 3.72
+Character_15 LookAround 3.99
+Character_15 Idle 2.44
+Character_15 LookAround 3.6
+Character_15 Idle 5.73
+Character_15 Idle 2.61
+Character_15 LookAround 3.57
+Character_15 Idle 2.95
+Character_15 Idle 3.76
+Character_15 LookAround 2.87
+Character_15 Idle 5.92
+Character_15 Idle 4.85
+Character_15 LookAround 2.52
+Character_15 Idle 4.4
+Character_15 LookAround 2.14
+Character_16 GoTo 19.44 4.5 0.0 _
+Character_16 LookAround 2.82
+Character_16 GoTo 6.19 16.94 0.0 _
+Character_16 Idle 3.58
+Character_16 GoTo 19.44 4.5 0.0 _
+Character_16 Idle 2.94
+Character_16 LookAround 2.8
+Character_16 GoTo 6.19 16.94 0.0 _
+Character_17 GoTo 16.25 6.25 0.0 _
+Character_17 Idle 4.03
+Character_17 GoTo 2.71 10.72 0.0 _
+Character_17 Idle 2.69
+Character_17 GoTo 16.25 6.25 0.0 _
+Character_17 Idle 3.95
+Character_17 GoTo 2.71 10.72 0.0 _
+Character_18 Idle 5.35
+Character_18 GoTo 11.77 6.75 0.0 _
+Character_18 LookAround 3.85
+Character_18 GoTo 19.76 3.51 0.0 _
+Character_18 Idle 2.69
+Character_18 GoTo 11.77 6.75 0.0 _
+Character_18 LookAround 3.11
+Character_18 GoTo 19.76 3.51 0.0 _
+Character_18 Idle 5.35
+Character_18 GoTo 11.77 6.75 0.0 _
+Character_18 Idle 4.05
+Character_19 LookAround 2.24
+Character_19 GoTo 6.14 7.34 0.0 _
+Character_19 Idle 2.08
+Character_19 LookAround 3.96
+Character_19 GoTo 11.32 5.31 0.0 _
+Character_19 LookAround 2.3
+Character_19 GoTo 6.14 7.34 0.0 _
+Character_19 LookAround 3.12
+Character_19 GoTo 11.32 5.31 0.0 _
+Character_19 Idle 5.0
+Character_19 GoTo 6.14 7.34 0.0 _
+Character_19 LookAround 2.43
+Character_19 GoTo 11.32 5.31 0.0 _
+Character_19 Idle 5.42
+Character_20 Idle 2.08
+Character_20 Idle 2.54
+Character_20 Idle 5.91
+Character_20 Idle 3.27
+Character_20 LookAround 2.06
+Character_20 Idle 2.8
+Character_20 Idle 4.18
+Character_20 Idle 3.63
+Character_20 LookAround 2.59
+Character_20 Idle 3.4
+Character_20 LookAround 2.37
+Character_20 Idle 4.61
+Character_20 LookAround 2.57
+Character_20 Idle 4.49
+Character_20 LookAround 2.8
+Character_20 Idle 5.65
+Character_20 LookAround 3.74
+Character_20 Idle 5.49
+Character_21 LookAround 2.57
+Character_21 GoTo -5.27 9.8 0.0 _
+Character_21 LookAround 2.97
+Character_21 GoTo 5.82 -0.97 0.0 _
+Character_21 Idle 3.64
+Character_21 GoTo -5.27 9.8 0.0 _
+Character_21 Idle 4.18
+Character_21 GoTo 5.82 -0.97 0.0 _
+Character_22 LookAround 2.91
+Character_22 GoTo 20.1 14.9 0.0 _
+Character_22 LookAround 3.41
+Character_22 GoTo 19.83 6.78 0.0 _
+Character_22 Idle 5.55
+Character_22 GoTo 20.1 14.9 0.0 _
+Character_22 LookAround 2.4
+Character_22 GoTo 19.83 6.78 0.0 _
+Character_22 LookAround 2.08
+Character_22 GoTo 20.1 14.9 0.0 _
+Character_22 LookAround 3.78
+Character_22 GoTo 19.83 6.78 0.0 _
+Character_23 LookAround 2.44
+Character_23 Idle 5.11
+Character_23 LookAround 3.75
+Character_23 Idle 3.42
+Character_23 LookAround 2.13
+Character_23 Idle 4.85
+Character_23 LookAround 3.97
+Character_23 Idle 5.02
+Character_23 Idle 3.16
+Character_23 LookAround 3.23
+Character_23 Idle 2.69
+Character_23 Idle 5.38
+Character_23 LookAround 3.88
+Character_23 Idle 4.21
+Character_23 LookAround 3.56
+Character_23 Idle 2.45
+Character_23 LookAround 2.17
+Character_24 LookAround 3.56
+Character_24 GoTo -3.22 9.96 0.0 _
+Character_24 LookAround 3.73
+Character_24 GoTo -1.81 1.13 0.0 _
+Character_24 Idle 4.14
+Character_24 LookAround 3.69
+Character_24 GoTo -3.22 9.96 0.0 _
+Character_24 Idle 3.07
+Character_24 LookAround 2.57
+Character_24 GoTo -1.81 1.13 0.0 _
+Character_24 Idle 2.2
+Character_25 Idle 3.98
+Character_25 Idle 2.0
+Character_25 Idle 4.15
+Character_25 Idle 4.86
+Character_25 LookAround 3.49
+Character_25 Idle 2.65
+Character_25 Idle 4.37
+Character_25 LookAround 3.25
+Character_25 Idle 2.26
+Character_25 Idle 2.39
+Character_25 LookAround 3.9
+Character_25 Idle 3.1
+Character_25 Idle 4.55
+Character_25 Idle 2.2
+Character_25 LookAround 2.3
+Character_25 Idle 4.6
+Character_25 LookAround 2.49
+Character_25 Idle 2.15
+Character_25 Idle 2.06
+Character_26 Idle 4.39
+Character_26 Idle 4.93
+Character_26 LookAround 2.41
+Character_26 Idle 3.42
+Character_26 LookAround 2.6
+Character_26 Idle 5.14
+Character_26 Idle 3.42
+Character_26 LookAround 2.28
+Character_26 Idle 3.7
+Character_26 LookAround 3.47
+Character_26 Idle 5.46
+Character_26 Idle 2.55
+Character_26 LookAround 2.54
+Character_26 Idle 5.34
+Character_26 Idle 4.16
+Character_26 Idle 5.24
+Character_27 GoTo -26.34 6.94 0.0 _
+Character_27 LookAround 2.39
+Character_27 GoTo -14.24 4.41 0.0 _
+Character_27 LookAround 3.44
+Character_27 GoTo 4.9 7.2 0.0 _
+Character_27 LookAround 2.1
+Character_27 GoTo 14.56 9.02 0.0 _
+Character_28 Idle 5.51
+Character_28 GoTo 20.28 1.82 0.0 _
+Character_28 Idle 5.05
+Character_28 GoTo 5.36 -1.4 0.0 _
+Character_28 LookAround 3.08
+Character_28 GoTo 20.28 1.82 0.0 _
+Character_28 LookAround 2.25
+Character_28 GoTo 5.36 -1.4 0.0 _
+Character_29 Idle 5.27
+Character_29 Idle 3.76
+Character_29 LookAround 3.27
+Character_29 Idle 3.3
+Character_29 Idle 5.67
+Character_29 Idle 2.86
+Character_29 Idle 3.66
+Character_29 Idle 5.27
+Character_29 Idle 5.19
+Character_29 LookAround 3.04
+Character_29 Idle 5.95
+Character_29 LookAround 3.16
+Character_29 Idle 5.32
+Character_29 Idle 5.16
+Character_30 GoTo 18.58 22.9 0.0 _
+Character_30 LookAround 2.08
+Character_30 GoTo 5.05 11.04 0.0 _
+Character_30 Idle 3.38
+Character_30 LookAround 2.89
+Character_30 Idle 4.34
+Character_30 LookAround 3.37
+Character_30 GoTo 1.8 1.38 0.0 _
+Character_30 Idle 4.11
+Character_30 GoTo -14.53 3.64 0.0 _
+Character_31 LookAround 3.2
+Character_31 GoTo 8.82 15.17 0.0 _
+Character_31 LookAround 3.3
+Character_31 GoTo 7.87 0.53 0.0 _
+Character_31 LookAround 3.71
+Character_31 Idle 3.07
+Character_31 LookAround 2.44
+Character_31 Idle 3.51
+Character_31 GoTo 15.58 1.3 0.0 _
+Character_31 Idle 3.94
