@@ -6,7 +6,9 @@ Use the [TurtleBot 4 hospital scene](simulator/robots/TurtleBot4/README.md) for 
 
 The [Standard hospital scene](simulator/robots/TurtleBot4/README.md) supports interactive ROS 2 and the [direct Isaac baseline](../../robot_control/drl_baseline/README.md). The baseline creates its IMU at runtime and combines its readings with wheel encoder motion. The scene’s ROS odometry reports simulator state. Keep generated views under test_output local. The inherited PharmaRobot components below have separate histories.
 
-[Run a headless PPO example](../../robot_control/examples/ppo_1024/README.md) with the hospital scene, the trained controller and a separate pedestrian route.
+[Train PPO for 1,024 actions and reload the checkpoint](../../robot_control/examples/ppo_1024/README.md#run-the-experiment) · [Check the simulator without learning](../../robot_control/examples/ppo_1024/README.md#simulator-checks)
+
+Both workflows launch Isaac directly. Close the interactive scene first to free GPU memory.
 
 The dissertation uses the shared Default Hospital environment from this imported tree. The active [TurtleBot 4 scene and model guide](simulator/robots/TurtleBot4/README.md) covers the embedded robot and LiDAR profile. For control, training and the archived Jackal work, see the [dissertation code index](../../README.md).
 

@@ -3,6 +3,7 @@
 ## Choose the interface
 
 - [1,024-action PPO example](examples/ppo_1024/README.md) trains, saves and reloads the adapted controller, then runs the reloaded policy on a separate route with 34 pedestrians.
+- [Simulator checks without learning](examples/ppo_1024/README.md#simulator-checks) exercise the hospital without updating the policy.
 - [Interactive ROS 2](turtlebot4/README.md) exposes simulator odometry, transforms, LiDAR and RGB-D. Use it to inspect frames, timing and commands.
 - [Direct Isaac Sim](drl_baseline/README.md) uses [wheel and IMU odometry](drl_baseline/fused_odometry.py) throughout waypoint traversal with a 0.5 m lookahead. The estimated pose is carried across target changes within a round. The planned LiDAR versus LiDAR plus RGB-D study holds guidance fixed. [Static route screening and pedestrian steering](drl_baseline/README.md#hospital-route-clearance-and-scripted-pedestrian-avoidance) cover the lower stair and a separate scripted validation option.
 - Scripted verification checks movement, sensing and exact replay on panel A. PPO verification checks both heads, the shared network and reload. Keep pedestrian avoidance disabled for PPO and replay qualification.
@@ -24,6 +25,7 @@ confirmed. See [model provenance and regeneration](../Isaac/pharmarobot-main/sim
 | Path | Role |
 | --- | --- |
 | [`turtlebot4/`](turtlebot4/README.md) | Control, recording, configuration and scene-build script reference. |
+| [Simulator checks](examples/ppo_1024/README.md#simulator-checks) | No learning or checkpoint. |
 | [PPO example](examples/ppo_1024/README.md) | Two updates and a checkpoint round trip in Isaac Sim. |
 | [`drl_baseline/`](drl_baseline/README.md) | Active TurtleBot 4 baseline plan and runbook. |
 | [`jackal/`](jackal/README.md) | Preliminary Jackal ROS controls, recording, audits, repairs and configuration. |

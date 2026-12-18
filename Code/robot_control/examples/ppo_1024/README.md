@@ -1,5 +1,7 @@
 # Train and reload a TurtleBot 4 policy in 1,024 actions
 
+[Shared setup](#set-up) → [Train PPO and validate the checkpoint](#run-the-experiment) · [Optional simulator checks without learning](#simulator-checks)
+
 This example runs two PPO updates in the Isaac Sim hospital, saves the policy, reloads it and lets the reloaded policy drive one held-out route with 34 moving pedestrians. It generates its routes and crowd locally. You can start from a clean clone without a checkpoint, route manifest, separate launcher or ROS 2 session.
 
 ## Set up
@@ -23,7 +25,7 @@ echo "$work"
 
 ## Run the experiment
 
-Use the same shell. Select an available GPU for simulation. PPO uses the CPU. The output directory must be new.
+For training, run `run.py` directly after setup. It calls `model.learn` in [experiment.py](experiment.py) for two 512-action rollouts. Validation starts after reload and uses a separate action count. Use the same shell. Select an available GPU for simulation. PPO uses the CPU. The output directory must be new.
 
 ```bash
 "$isaac_python" "$example/run.py" --gpu 0 --output "$work/run" 2>&1 | tee "$work/isaac.log"
@@ -57,7 +59,7 @@ On a GeForce RTX 4060 Ti, both updates changed the encoder, actor and critic. Al
 
 ## Simulator checks
 
-To check the environment separately, use the setup above and run these commands without starting PPO.
+The `verify` and `verify-meng` subcommands do not change weights or produce a checkpoint. To check the environment separately, use the setup above and run these commands without starting PPO.
 
 ```bash
 "$isaac_python" -m drl_baseline.train verify --test-room --gpu 0 --portable-root "$work/room"

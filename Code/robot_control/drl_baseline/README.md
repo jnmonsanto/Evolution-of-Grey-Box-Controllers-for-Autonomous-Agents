@@ -1,6 +1,8 @@
 # TurtleBot 4 DRL baseline
 
-Start with the [standalone PPO example](../examples/ppo_1024/README.md) to check the encoder, actor, critic and checkpoint on a sample hospital route. It needs no pre-existing run data.
+[Train PPO for 1,024 actions and reload the checkpoint](../examples/ppo_1024/README.md#run-the-experiment) · [Check the simulator without learning](../examples/ppo_1024/README.md#simulator-checks)
+
+After [setup](../examples/ppo_1024/README.md#set-up), `run.py` updates PPO after each of two 512-action rollouts within one training run. The `verify` and `verify-meng` commands only exercise the simulator. The [full protocol](#full-meng-based-hospital-run) has a separate training budget and evaluation inputs.
 
 ## Reading a run
 

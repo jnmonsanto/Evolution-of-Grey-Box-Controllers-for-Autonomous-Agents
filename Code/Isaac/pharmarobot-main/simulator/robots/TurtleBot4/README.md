@@ -1,5 +1,7 @@
 # TurtleBot 4 Standard hospital scene
 
+[Train PPO for 1,024 actions and reload the checkpoint](../../../../../robot_control/examples/ppo_1024/README.md#run-the-experiment) · [Check the simulator without learning](../../../../../robot_control/examples/ppo_1024/README.md#simulator-checks)
+
 ## Interpreting a sensor check
 
 The interactive RTX profile and the headless PhysX sweep share a full circle of 360 bins at 10 Hz. The latter samples the active collision shapes from the authored mount 4 cm behind the robot centre. The clearance test measures horizontal distance from the centre. Check both the contact body and the scan before diagnosing a missed object.
