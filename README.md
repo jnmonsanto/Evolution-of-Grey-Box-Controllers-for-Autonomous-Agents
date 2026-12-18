@@ -1,4 +1,4 @@
-# Evolução de Controladores de Caixa-Cinzenta para Agentes Autónomos
+# Evolution of Grey-Box Controllers for Autonomous Agents
 
 José Nuno Monsanto · Mestrado em Engenharia Informática · Universidade de Coimbra
 
@@ -9,7 +9,7 @@ This repository contains the simulation scenes, robot controllers and tests for 
 Clone the repository into a directory named `Dissertação` if you want to use the example paths in the guides. Run commands from the repository root unless a guide specifies a different directory.
 
 ```bash
-git clone https://github.com/jnmonsanto/Evolucao-de-Controladores-de-Caixa-Cinzenta-para-Agentes-Autonomos.git "$HOME/Dissertação"
+git clone https://github.com/jnmonsanto/Evolution-of-Grey-Box-Controllers-for-Autonomous-Agents.git "$HOME/Dissertação"
 cd "$HOME/Dissertação"
 ```
 
