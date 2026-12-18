@@ -1,5 +1,7 @@
 # TurtleBot 4 DRL baseline
 
+Start with the [standalone PPO example](../examples/ppo_1024/README.md) to check the encoder, actor, critic and checkpoint on a sample hospital route. It needs no pre-existing run data.
+
 ## Reading a run
 
 Use the [episode backend](isaac_episode.py) to distinguish the policy observation from the episode ending. Each action holds forward speed in 0–0.5 m/s and yaw rate in ±2 rad/s for six 60 Hz ticks. The policy sees a ranked 80 × 80 grid of up to five 10 Hz scans in the 0.20–12 m range and a relative sub-goal. It receives no privileged pose. Record the estimate and true pose after the same action.
@@ -61,12 +63,6 @@ See the hardening completion record for 47 passing non-training tests at that re
 
 This is the active runbook for the TurtleBot 4 deep reinforcement learning baseline. The Isaac-linked episode backend and PPO runner share the same observation, action and reward contract. The ROS scripts check the interactive scene separately. The [historical runbook](../jackal/drl_baseline/README.md) covers the earlier synthetic 2-D PPO test.
 
-The paired server audit is a scripted diagnostic. Routes 1, 6 and 22 have
-verified static alternatives. Route 14 and its raised sill remain in the
-saved audit manifest. See the experiment register
-for training and formal evaluation status.
-
-
 ## Legacy static fixture verification and smoke
 
 Run from the repository root. The verification command needs Isaac Sim 6.0.1 and its Python runtime. For training, make the packages in [requirements.txt](requirements.txt) available to that same interpreter. Use separate writable portable roots for each process. The tested dependency setup is below the commands.
@@ -100,7 +96,7 @@ export PYTHONPATH="$PWD/Code/robot_control:$deps:$torch_bundle${PYTHONPATH:+:$PY
 
 Use an Isaac-compatible environment if your installation stores PyTorch
 elsewhere. The displayed `train` command runs a separately authorized
-legacy static smoke on CPU. The populated 1,024-action check uses a separate launcher for the adapted Meng policy.
+legacy static smoke on CPU. For the populated hospital use the [short example](../examples/ppo_1024/README.md).
 
 The room fixture uses the same TurtleBot and a floor and wall for physical contact checks. The hospital check uses the saved scene and fails if its environment collision geometry cannot resolve. Static fixture training reruns its hospital check before collecting a rollout. Run populated verification separately before using the Meng training mode. The integration run saves a checkpoint, reloads it and executes a fresh Isaac step. The short rollout measures integration only. A longer run needs a reviewed scenario set and evaluation protocol.
 
@@ -165,7 +161,7 @@ and direct-goal scenarios for integration diagnostics.
 
 The first planned training condition is the hospital populated from the
 [Replicator Agent YAML](../../Isaac/pharmarobot-main/simulator/data_generation/config.yaml).
-The short checkpoint identifies the exact 22 Python modules used. It verifies the actor, critic and reload after 1,024 actions. The full budget, first periodic checkpoint and comparison across seeds remain open. Check both formal manifests against the reviewed package, asset lock and swept route screen. The short launcher used the reserved endpoints only for exclusion.
+The [reader example](../examples/ppo_1024/README.md) uses the same policy with a smaller training budget. The formal command requires two distinct held-out route sets, complete pedestrian paths and verified scene assets.
 
 ### 1. Set up a fresh run and verify Isaac
 
@@ -206,6 +202,8 @@ cat "$run_dir/audit/summary.json"
 
 ### 3. Freeze and verify a sequential tour
 
+Use the [simulator checks](../examples/ppo_1024/README.md#simulator-checks) first. For formal experiments, generate the asset checksums with `pin-assets`, create separate validation and test tours with `freeze-tour` and freeze walking paths with `drl_baseline.qualify_geometry freeze-walks`. Use `--exclude-tour` to keep endpoint pairs separate. Run `evaluate-sequential` twice in separate processes and compare them with `qualify-replay`.
+
 The versioned JSON manifest fixes the target order, route polylines, robot
 pose and four crowd starts. Formal compressed manifests also contain
 1,500 s of exact future paths per round. The asset lock verifies USD
@@ -222,8 +220,7 @@ successful segments. Contact and clearance are independent flags.
 
 ### 4. Train and evaluate
 
-Keep the historical independent-route audit separate from
-comparative checkpoint measurements.
+The formal Meng command requires 512,000 actions. A short demonstration checkpoint cannot be used for formal inference. Keep its sample route separate from the held-out comparison. See [training](train.py) and [checkpoint verification](provenance.py).
 
 The CLI records effective production parameters and requires a linked
 checkpoint record at formal inference. Existing v1 receipts are preserved

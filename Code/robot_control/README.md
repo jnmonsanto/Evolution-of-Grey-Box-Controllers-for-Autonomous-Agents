@@ -2,6 +2,7 @@
 
 ## Choose the interface
 
+- [1,024-action PPO example](examples/ppo_1024/README.md) trains, saves and reloads the adapted controller, then runs the reloaded policy on a separate route with 34 pedestrians.
 - [Interactive ROS 2](turtlebot4/README.md) exposes simulator odometry, transforms, LiDAR and RGB-D. Use it to inspect frames, timing and commands.
 - [Direct Isaac Sim](drl_baseline/README.md) uses [wheel and IMU odometry](drl_baseline/fused_odometry.py) throughout waypoint traversal with a 0.5 m lookahead. The estimated pose is carried across target changes within a round. The planned LiDAR versus LiDAR plus RGB-D study holds guidance fixed. [Static route screening and pedestrian steering](drl_baseline/README.md#hospital-route-clearance-and-scripted-pedestrian-avoidance) cover the lower stair and a separate scripted validation option.
 - Scripted verification checks movement, sensing and exact replay on panel A. PPO verification checks both heads, the shared network and reload. Keep pedestrian avoidance disabled for PPO and replay qualification.
@@ -23,6 +24,7 @@ confirmed. See [model provenance and regeneration](../Isaac/pharmarobot-main/sim
 | Path | Role |
 | --- | --- |
 | [`turtlebot4/`](turtlebot4/README.md) | Control, recording, configuration and scene-build script reference. |
+| [PPO example](examples/ppo_1024/README.md) | Two updates and a checkpoint round trip in Isaac Sim. |
 | [`drl_baseline/`](drl_baseline/README.md) | Active TurtleBot 4 baseline plan and runbook. |
 | [`jackal/`](jackal/README.md) | Preliminary Jackal ROS controls, recording, audits, repairs and configuration. |
 | [`jackal/drl_baseline/`](jackal/drl_baseline/README.md) | Archived Jackal baseline package and detailed reproduction instructions. |
@@ -50,7 +52,6 @@ import os
 import omni.kit.app
 import omni.usd
 
-
 async def open_hospital():
     app = omni.kit.app.get_app()
     while not app.is_app_ready():
@@ -69,7 +70,6 @@ async def open_hospital():
         return
 
     print(f"TB4_STAGE_OPENED: {stage.GetRootLayer().identifier}", flush=True)
-
 
 asyncio.ensure_future(open_hospital())
 PY
@@ -164,11 +164,7 @@ See the validation record.
 
 ## Verify the episode backend and run PPO
 
-The headless runner opens Isaac itself and disables the interactive ROS
-graphs for its session. Use the [baseline README](drl_baseline/README.md)
-for dependency setup and the observation, action and reward contract.
-
-The 1,024-action run verified two PPO updates with 34 pedestrians. Both heads and the shared network changed. Unassisted replays retained all clearance stops when guidance used true pose. The shorter fixture in the baseline README uses static geometry.
+Run the [1,024-action PPO example](examples/ppo_1024/README.md) with Isaac Sim 6.0.1. The headless backend opens the scene directly. It does not need the interactive ROS graph. Use the [baseline guide](drl_baseline/README.md) for the observation format, full training protocol and separate scripted diagnostics.
 
 ## Replicator Agent and ROS bag recording
 

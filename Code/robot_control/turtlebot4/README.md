@@ -10,6 +10,8 @@ A raw beam length starts at the sensor. The 30 cm clearance rule uses the robot 
 
 The interactive ROS 2 graph exposes simulator odometry and the sensor streams. Use the [read-only odometry probe](../drl_baseline/README.md) to check frames and target coordinates. Echoing the topic cannot verify the direct PPO loop. That loop computes fused odometry internally to follow waypoints and derive a robot-relative sub-goal. The headless estimator combines encoders and IMU only. The room and hospital checks exercise this path independently of ROS 2.
 
+For headless learning use the [PPO example](../examples/ppo_1024/README.md). It starts its own simulator and advances pedestrians directly.
+
 These scripts target the simulated TurtleBot 4 Standard in the
 [hospital scene](../../Isaac/pharmarobot-main/simulator/bringup/TurtleBot4/turtlebot4_hospital.usda).
 The scene embeds the robot, camera and LiDAR profile. The shared hospital
@@ -80,9 +82,6 @@ as RGB-D, LiDAR, simulator odometry, clock and odom-to-base TF. The original
 10 Hz, 360 bins at 1° and 0.2–12 m. Repeatable stopping, a simulator-side watchdog,
 sensor-frame TF and bag-content validation remain open.
 See the validation record.
-
-For training, follow the [Isaac backend and PPO commands](../drl_baseline/README.md#verify-or-train-in-isaac).
-That path opens its own headless Isaac process and advances physics directly.
 
 ## Current dissertation experiment
 

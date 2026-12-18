@@ -1,38 +1,20 @@
-# Dissertation simulation and control
+# Hospital navigation with TurtleBot 4
 
-## Current navigation baseline · 18 December 2026
+[Run the 1,024-action PPO example](robot_control/examples/ppo_1024/README.md) to train the adapted Meng policy, reload the saved checkpoint and test it on a separate route with 34 moving pedestrians. The example uses the hospital scene and robot model in this tree. It creates all run inputs from seeds and writes its results to a new directory.
 
-Use the [TurtleBot 4 scene](Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md) with the [interactive tools](robot_control/turtlebot4/README.md) for ROS 2 checks. For scripted checks and PPO use the [direct Isaac backend](robot_control/drl_baseline/README.md). It combines wheel rotation and inertial measurements to traverse waypoints and compute a relative sub-goal up to 0.5 m along the route. PPO receives that target and temporal LiDAR. The planned addition of paired RGB-D keeps this guidance fixed.
+## Choose a workflow
 
-The server checks cover the sensors, deadline and repeatability of a screened tour. The 1,024-action PPO check covers learning and checkpoint reload. The short policy reached no validation targets. See the stop analysis and fresh-route measurements before interpreting a collision count.
-
-For the reference run keep the adaptive wheel correction, ±2 rad/s yaw bound, 10 Hz scanner and up to five scans per grid. Steering limits, an extra braking correction and lower scan planes were diagnostic tests. The Jackal directories document a separate platform.
-
-## 3 December 2026 — Audit follow-through
-
-The local baseline now checks checkpoint provenance and whole-round v3 replay receipts.
-
-**TurtleBot 4** is the active platform for the dissertation's navigation experiments. The [TurtleBot 4 model and hospital scene](Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md) are used by the interactive ROS tools and the fixed-step Isaac training backend. Current evidence includes live sensor and motion checks plus a 16-step PPO integration run. The TODO records current progress and the experiment plan defines the research sequence.
-
-## Active development
-
-| Guide | What it covers |
+| Goal | Start here |
 | --- | --- |
-| [Robot control README](robot_control/README.md) | Entry point for the control scripts, simulator and ROS 2 setup and recording. |
-| [TurtleBot 4 scripts](robot_control/turtlebot4/README.md) | Control commands, recording, Replicator Agent configuration and scene regeneration. |
-| [TurtleBot 4 DRL baseline](robot_control/drl_baseline/README.md) | Isaac backend verification, PPO smoke checks, the [full Meng PPO tutorial](robot_control/drl_baseline/README.md#full-meng-based-hospital-run), the LiDAR profile and progression from Meng to sensor comparisons. |
+| Check sensors and timing without learning | [Headless simulator checks](robot_control/examples/ppo_1024/README.md#simulator-checks) |
+| Inspect the robot, scene and external Isaac dependencies | [TurtleBot 4 assets](Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md) |
+| Drive the robot or record data over ROS 2 | [Robot control](robot_control/README.md) and [TurtleBot 4 tools](robot_control/turtlebot4/README.md) |
+| Understand the encoder, actor, critic and formal evaluation | [Meng baseline](robot_control/drl_baseline/README.md) |
 
-## Historical sources and evidence
+## What the policy sees
 
-- [Jackal control archive](robot_control/jackal/README.md) contains the setup, controls, recording, and diagnostic instructions for the preliminary Jackal work.
-- [Jackal DRL archive](robot_control/jackal/drl_baseline/README.md) covers the earlier synthetic PPO harness and supervised ROS experiments. Its executable package lives beside that README.
-- [Inherited PharmaRobot project](Isaac/pharmarobot-main/) retains the original simulator assets, ROS packages, launch layouts, and TurtleBot 3 examples. The inherited examples are separate from the TurtleBot 4 effort.
-- Code status records provenance, historical results, and verification limits.
+Wheel encoders and the simulated IMU estimate motion along the route. The next sub-goal is up to 0.5 m ahead. The controller receives that relative target and an 80 × 80 grid built from up to five 10 Hz LiDAR scans. Simulator ground truth supplies rewards and evaluation measurements. RGB-D is reserved for a later experiment.
 
-Synchronize source, configuration, and required assets with the dissertation repository. Simulator installations and machine-specific prerequisites belong in setup records. Keep generated images, ROS bags, environments, and checkpoints in separate storage with retrieval information for results cited in the dissertation.
+## Earlier platforms and sources
 
-## Current dissertation experiment
-
-The populated headless experiment uses the current TurtleBot 4 hospital and YAML-configured PhysX pedestrians. See the baseline setup and verification commands below. [Current experiment and verification](robot_control/drl_baseline/README.md)
-
-Screened panel A reproduced the same 509 actions in two independent simulator processes. The short PPO verification used the same package and a separate launcher. The experiment plan explains how the implementation and full-budget protocol follow Meng.
+The [PharmaRobot tree](Isaac/pharmarobot-main/README.md) includes the original simulator resources, ROS packages and TurtleBot 3 examples. The [Jackal controls](robot_control/jackal/README.md) and [earlier learning harness](robot_control/jackal/drl_baseline/README.md) are separate from the current baseline. Retain the component licenses and attribution.
