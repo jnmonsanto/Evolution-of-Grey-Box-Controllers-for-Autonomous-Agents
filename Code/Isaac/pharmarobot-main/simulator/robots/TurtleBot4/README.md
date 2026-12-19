@@ -10,7 +10,7 @@ In the hospital scale replay, the scan plane at about 21.4 cm intersected the up
 
 ## What the baseline adds at runtime
 
-[IsaacEpisode](../../../../../robot_control/drl_baseline/isaac_episode.py) reads wheel joint angles and creates GuidanceIMU on the USD session layer. The default estimator uses these two sources throughout waypoint traversal. Inherited links and fixed joints remain in the model as authored. No floor tracker runs in the baseline. The forward RGB-D camera is separate. Interactive odometry reports simulator state. See the [baseline checks](../../../../../robot_control/drl_baseline/README.md).
+[IsaacEpisode](../../../../../robot_control/drl_baseline/isaac_episode.py) reads native chassis position and heading from Isaac for route projection and the relative sub-goal. Headless PPO runs independently of the interactive ROS 2 graph. Only the optional `--pose-source wheel-imu` experiment combines wheel angles with GuidanceIMU on the USD session layer. Inherited links and fixed joints remain in the model as authored. No floor tracker runs in the baseline. The forward RGB-D camera is separate. Interactive odometry reports simulator state. See the [baseline checks](../../../../../robot_control/drl_baseline/README.md).
 
 The Standard robot source and converted model live here. Open the
 [standalone hospital scene](../../bringup/TurtleBot4/turtlebot4_hospital.usda)

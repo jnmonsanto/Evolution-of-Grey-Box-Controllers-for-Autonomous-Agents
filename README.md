@@ -2,7 +2,7 @@
 
 José Nuno Monsanto · Mestrado em Engenharia Informática · Universidade de Coimbra
 
-This repository contains the simulation scenes, robot controllers and tests for a study of grey-box navigation. The current TurtleBot 4 baseline adapts Meng’s PPO architecture. It combines five 10 Hz LiDAR scans in an 80 × 80 grid and uses wheel encoders and an IMU to express the next sub-goal in the robot frame. The planned study will add RGB-D and compare the learned controller with evolved trees that reuse the perception network.
+This repository contains the simulation scenes, robot controllers and tests for a study of grey-box navigation. The current TurtleBot 4 baseline adapts Meng’s PPO architecture. It combines up to five 10 Hz LiDAR scans in an 80 × 80 grid. Native simulated odometry supplies the position and heading for a 0.5 m lookahead. The policy sees only the grid and the robot-relative sub-goal. The planned study will add RGB-D and compare the learned controller with evolved trees that reuse the perception network.
 
 ## Choose a workflow
 
@@ -41,16 +41,17 @@ Keep this shell open and choose either workflow below. GPU 0 runs the simulator.
 
 ## Train PPO for 1,024 actions
 
-Run this block for **learning**. The launcher generates the routes and crowd, then trains the adapted Meng policy on the CPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
+Run this block for **learning**. The baseline uses native simulator odometry by default. Leave the pose flag unset or pass `--pose-source ground-truth`. The launcher generates the routes and crowd, then trains the adapted Meng policy on the CPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
 
 ```bash
 "$isaac_python" "$example/run.py" --gpu 0 --output "$work/run" 2>&1 | tee "$work/isaac.log"
 cat "$work/run/summary.json"
+python3 "$example/check_run.py" "$work/run"
 ```
 
 The launcher saves `turtlebot4_ppo.zip`, reloads it and compares 16 deterministic predictions. The reloaded policy then drives a separate route with 34 moving pedestrians without scripted steering. These validation actions are additional to the 1,024 training actions.
 
-Look for `PPO_EXAMPLE_COMPLETE`. Under `$work/run`, inspect `updates.json` for weight changes, `summary.json` for reload and route outcomes, and `validation.jsonl` for individual actions. [Read the results](Code/robot_control/examples/ppo_1024/README.md#read-the-results) before interpreting a completed run as navigation success.
+Look for `PPO_EXAMPLE_COMPLETE` and `Verified ground-truth`. The offline check verifies the checkpoint checksum, both recorded updates and the guidance against the chassis pose at every validation step. Under `$work/run`, inspect `updates.json` for weight changes, `summary.json` for reload and route outcomes, and `validation.jsonl` for individual actions. [Read the results](Code/robot_control/examples/ppo_1024/README.md#read-the-results) before interpreting a completed run as navigation success.
 
 ## Simulator checks without learning
 
@@ -61,7 +62,7 @@ These optional commands exercise the test room and hospital independently. Despi
 "$isaac_python" -m drl_baseline.train verify-meng --gpu 0 --portable-root "$work/hospital"
 ```
 
-See [additional route, contact and timeout checks](Code/robot_control/examples/ppo_1024/README.md#simulator-checks) or the [full training protocol](Code/robot_control/drl_baseline/README.md#full-meng-based-hospital-run).
+See [additional route, direction, contact and timeout checks](Code/robot_control/examples/ppo_1024/README.md#simulator-checks) or the [full training protocol](Code/robot_control/drl_baseline/README.md#full-meng-based-hospital-run).
 
 ## Further reading
 
@@ -75,16 +76,16 @@ See [additional route, contact and timeout checks](Code/robot_control/examples/p
 
 ## Optional unit tests
 
-With the [baseline dependencies](Code/robot_control/drl_baseline/README.md) installed in your Python environment, run the unit tests from the root.
+After shared setup, run the unit tests from the root in the same shell.
 
 ```bash
-PYTHONPATH="$PWD/Code/robot_control" python3 -m unittest discover -s Code/robot_control/drl_baseline/tests
+"$isaac_python" -m unittest discover -s Code/robot_control/drl_baseline/tests
 ```
 
 ## Scope and attribution
 
-In the sample run, both updates changed the network and all 16 predictions matched after reload. The robot stopped at the clearance threshold after 68 validation actions without contact or arrival. A successful reload alone says little about navigation performance.
+On a GeForce RTX 4060 Ti with native simulated odometry, both updates changed the encoder, actor and critic. All 16 deterministic predictions matched after reload. The policy drove 428 validation actions with 34 moving pedestrians. It stopped at 0.297 m clearance without physical contact or arrival. The trace matched the chassis position and heading on all 428 steps. Other routes, hardware and crowd paths can give different outcomes.
 
-The example reproduces the training procedure on a sample route. Exact replay of the dissertation trials would also need their original inputs and checkpoint. Isaac Sim and external NVIDIA assets are separate dependencies.
+The example generates one case. The thesis reports a different checkpoint on four linked rounds and 25 separate starts with recorded pedestrian paths. Keep those results separate. For the optional wheel–IMU experiment use a fresh output directory and pass `--pose-source wheel-imu` to both scripts. Isaac Sim and external NVIDIA assets are separate dependencies.
 
 The imported PharmaRobot tree includes ROS, Nav2 and simulator resources. Retain the component licenses and attribution distributed with those sources. The [robot model guide](Code/Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md#model-provenance) identifies the TurtleBot 4 and Create 3 sources and describes the conversion.

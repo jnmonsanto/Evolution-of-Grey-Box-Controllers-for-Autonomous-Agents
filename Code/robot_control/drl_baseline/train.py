@@ -122,6 +122,9 @@ def verify(backend, *, test_room=False):
     estimated_forward = float(step["guidance_xyyaw"][0] - first_info["guidance_xyyaw"][0])
     assert estimated_forward > 0, step
     fusion = step.get("fusion")
+    if backend.pose_source == "ground-truth":
+        assert fusion is None
+        np.testing.assert_array_equal(step["guidance_xyyaw"], np.asarray(step["pose"])[[0, 1, 3]])
     if backend.pose_source == "wheel-imu":
         assert fusion["imu_ticks"] == 6 and fusion["wheel_m"] > 0, step
     second, second_info = backend.reset(seed=4)
@@ -560,8 +563,8 @@ def main():
     parser.add_argument("--gpu", type=int, default=0, help="Isaac rendering and physics GPU")
     parser.add_argument("--avoid-pedestrians", action="store_true",
                         help="Use scan-based steering in scripted validation only")
-    parser.add_argument("--pose-source", choices=("wheel-imu", "wheel", "ground-truth", "fused"), default="wheel-imu",
-                        help="Guidance only. Default: wheel encoders + IMU (fused is a legacy alias)")
+    parser.add_argument("--pose-source", choices=("wheel-imu", "wheel", "ground-truth", "fused"), default="ground-truth",
+                        help="Guidance: native Isaac chassis pose by default. Select wheel-imu for the optional fusion experiment (legacy alias: fused).")
     parser.add_argument("--scene", type=Path, default=SCENE)
     parser.add_argument("--test-room", action="store_true", help="Local robot-only physics fixture for verify")
     parser.add_argument("--output", type=Path)

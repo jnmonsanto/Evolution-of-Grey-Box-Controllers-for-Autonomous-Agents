@@ -458,7 +458,7 @@ class CommandLineWiringTests(unittest.TestCase):
             summaries.append({
                 "manifest_sha256": manifest["sha256"], "environment": environment,
                 "process": {"run_id": run_id}, "policy": {"kind": "scripted"}, "trace_scope": TRACE_SCOPE,
-                "compatibility": {**self.IDENTITY, "pose_source": "wheel-imu"}, "rounds": rounds, "invalidated_rounds": invalidated})
+                "compatibility": {**self.IDENTITY, "pose_source": "ground-truth"}, "rounds": rounds, "invalidated_rounds": invalidated})
         (root / f"{name}.json").write_text(json.dumps(manifest))
         (root / f"{name}-receipt.json").write_text(json.dumps(replay_receipt(manifest, *summaries)))
         output = root / f"{name}-evaluation"
@@ -478,7 +478,7 @@ class CommandLineWiringTests(unittest.TestCase):
               patch("stable_baselines3.PPO.load", return_value=policy),
               patch("traceback.print_exc")):
             train.main()
-            self.assertEqual(constructor.call_args.kwargs["pose_source"], "wheel-imu")
+            self.assertEqual(constructor.call_args.kwargs["pose_source"], "ground-truth")
         return output
 
     def test_training_time_split_is_evaluated_and_an_unlinked_tour_is_refused(self):

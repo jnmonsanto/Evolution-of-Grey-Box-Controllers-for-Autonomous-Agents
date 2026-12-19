@@ -73,7 +73,7 @@ class IsaacEpisode:
 
     odometry = None
 
-    def __init__(self, scene, *, max_steps=300, test_room=False, crowd_config=None, crowd_count=None, pose_source="wheel-imu"):
+    def __init__(self, scene, *, max_steps=300, test_room=False, crowd_config=None, crowd_count=None, pose_source="ground-truth"):
         if pose_source == "fused":  # Compatibility with earlier launch scripts.
             pose_source = "wheel-imu"
         if pose_source not in ("wheel-imu", "wheel", "ground-truth"):

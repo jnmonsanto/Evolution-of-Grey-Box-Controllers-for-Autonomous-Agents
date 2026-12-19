@@ -12,11 +12,12 @@ class OdometryTests(unittest.TestCase):
     def make(self):
         return WheelOdometry([1, 2], [1, 0, 0, 0], [0, 0], 1, 2)
 
-    def test_default_guidance_and_privileged_scoring(self):
+    def test_native_default_and_optional_estimator_scoring(self):
         import inspect
         from drl_baseline.tests.test_isaac_episode import ClearanceTests
-        self.assertEqual(inspect.signature(IsaacEpisode).parameters["pose_source"].default, "wheel-imu")
+        self.assertEqual(inspect.signature(IsaacEpisode).parameters["pose_source"].default, "ground-truth")
         e = ClearanceTests().make_episode({})
+        np.testing.assert_array_equal(e._guidance((1., 2., 3., 0.4)), [1., 2., 0.4])
         e.odometry = WheelOdometry([0, 0], [1, 0, 0, 0], [0, 0], 0.1, 0.2)
         e._wheel_angles = lambda: [1, 1]
         e._pose = lambda: (0.9, 0., 0., 0.)

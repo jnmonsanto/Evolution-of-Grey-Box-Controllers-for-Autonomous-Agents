@@ -10,6 +10,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gpu", type=int, default=0, help="Isaac GPU index (PPO uses CPU)")
     parser.add_argument("--output", type=Path, required=True, help="New directory for this run")
+    parser.add_argument("--pose-source", choices=("ground-truth", "wheel-imu"), default="ground-truth")
     args = parser.parse_args()
     output = args.output.resolve()
     if args.gpu < 0 or output.exists():
@@ -23,8 +24,10 @@ def main():
     output.mkdir(parents=True)
     extra = ["--portable-root", str(output / "kit")]
     for ext in ("isaacsim.core.api", "isaacsim.core.prims",
-                "isaacsim.sensors.experimental.physics", "omni.anim.navigation.core"):
+                "omni.anim.navigation.core"):
         extra.extend(["--enable", ext])
+    if args.pose_source == "wheel-imu":
+        extra.extend(["--enable", "isaacsim.sensors.experimental.physics"])
     app = SimulationApp(dict(headless=True, disable_viewport_updates=True,
                              renderer="MinimalRendering", active_gpu=args.gpu,
                              physics_gpu=args.gpu, multi_gpu=False, extra_args=extra))
@@ -34,7 +37,7 @@ def main():
         from experiment import run
 
         backend = IsaacEpisode(SCENE.resolve(), max_steps=600, crowd_config=CROWD_CONFIG,
-                               pose_source="wheel-imu")
+                               pose_source=args.pose_source)
         try:
             run(backend, output)
         finally:

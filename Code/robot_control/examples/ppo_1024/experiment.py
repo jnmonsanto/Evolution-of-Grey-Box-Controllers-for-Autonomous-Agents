@@ -144,7 +144,7 @@ def run(backend, output):
         actual = restored.predict(checks.inputs, deterministic=True)[0]
         if not np.isfinite(actual).all() or not np.array_equal(expected, actual):
             raise RuntimeError("Reloaded actions differ or are nonfinite")
-        result = dict(formal=False, actions=STEPS, seed=SEED, updates=len(checks.updates),
+        result = dict(formal=False, pose_source=backend.pose_source, actions=STEPS, seed=SEED, updates=len(checks.updates),
                       checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
                       identical_predictions=len(actual),
                       validation=validate(backend, restored, route, output))

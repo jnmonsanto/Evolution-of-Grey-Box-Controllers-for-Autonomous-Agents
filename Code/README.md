@@ -28,16 +28,17 @@ Keep this shell open and choose either workflow below. GPU 0 runs the simulator.
 
 ## Train PPO for 1,024 actions
 
-Run this block for **learning**. The launcher generates the routes and crowd, then trains the adapted Meng policy on the CPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
+Run this block for **learning**. The baseline uses native simulator odometry by default. Leave the pose flag unset or pass `--pose-source ground-truth`. The launcher generates the routes and crowd, then trains the adapted Meng policy on the CPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
 
 ```bash
 "$isaac_python" "$example/run.py" --gpu 0 --output "$work/run" 2>&1 | tee "$work/isaac.log"
 cat "$work/run/summary.json"
+python3 "$example/check_run.py" "$work/run"
 ```
 
 The launcher saves `turtlebot4_ppo.zip`, reloads it and compares 16 deterministic predictions. The reloaded policy then drives a separate route with 34 moving pedestrians without scripted steering. These validation actions are additional to the 1,024 training actions.
 
-Look for `PPO_EXAMPLE_COMPLETE`. Under `$work/run`, inspect `updates.json` for weight changes, `summary.json` for reload and route outcomes, and `validation.jsonl` for individual actions. [Read the results](robot_control/examples/ppo_1024/README.md#read-the-results) before interpreting a completed run as navigation success.
+Look for `PPO_EXAMPLE_COMPLETE` and `Verified ground-truth`. The offline check verifies the checkpoint checksum, both recorded updates and the guidance against the chassis pose at every validation step. Under `$work/run`, inspect `updates.json` for weight changes, `summary.json` for reload and route outcomes, and `validation.jsonl` for individual actions. [Read the results](robot_control/examples/ppo_1024/README.md#read-the-results) before interpreting a completed run as navigation success.
 
 ## Simulator checks without learning
 
@@ -48,7 +49,7 @@ These optional commands exercise the test room and hospital independently. Despi
 "$isaac_python" -m drl_baseline.train verify-meng --gpu 0 --portable-root "$work/hospital"
 ```
 
-See [additional route, contact and timeout checks](robot_control/examples/ppo_1024/README.md#simulator-checks) or the [full training protocol](robot_control/drl_baseline/README.md#full-meng-based-hospital-run).
+See [additional route, direction, contact and timeout checks](robot_control/examples/ppo_1024/README.md#simulator-checks) or the [full training protocol](robot_control/drl_baseline/README.md#full-meng-based-hospital-run).
 
 ## Other workflows
 
@@ -60,7 +61,9 @@ See [additional route, contact and timeout checks](robot_control/examples/ppo_10
 
 ## What the policy sees
 
-Wheel encoders and the simulated IMU estimate motion along the route. The next sub-goal is up to 0.5 m ahead. The controller receives that relative target and an 80 × 80 grid built from up to five 10 Hz LiDAR scans. Simulator ground truth supplies rewards and evaluation measurements. RGB-D is reserved for a later experiment.
+Native simulated odometry (`--pose-source ground-truth`, the default) reads chassis position and heading directly from Isaac. Waypoints share the simulator frame. The policy sees only the relative sub-goal up to 0.5 m ahead and the 80 × 80 grid of up to five 10 Hz LiDAR scans. The interactive ROS 2 graph publishes chassis motion on `/turtlebot4/odom`. Headless PPO does not subscribe. On hardware, use the Create 3 estimate from `/odom` after aligning the route to the odometry frame. Check drift separately. The reader launcher accepts `--pose-source wheel-imu` for the optional experiment. For the native baseline, confirm `pose_source` is `ground-truth` in `summary.json`. RGB-D comes later.
+
+In a workstation run, all 16 predictions matched after reload. The example stopped at 0.297 m clearance after 428 validation actions without contact or arrival. Guidance matched the chassis pose at every step. This is one generated case. The thesis used native guidance with four linked rounds and 25 separate starts in separate validation processes. The [baseline guide](robot_control/drl_baseline/README.md#reading-a-run) explains how to count stops and which checkpoints qualify for formal scoring.
 
 ## Earlier platforms and sources
 
