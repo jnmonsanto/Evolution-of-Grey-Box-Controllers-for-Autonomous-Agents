@@ -151,6 +151,15 @@ def training_block(environment, splits, journal, output, actions):
         rows = sum(1 for _ in stream)
     if not rows == journal["actions"] == actions:
         raise RuntimeError(f"Training action journal has {rows} rows for {actions} learning actions")
+    journals = {"training-actions.jsonl": {
+        "sha256": file_sha256(output / "training-actions.jsonl"), "rows": rows}}
+    from .training_paths import INDEX, JOURNAL, read_index
+    if (output / INDEX).exists():
+        paths = read_index(output)
+        if paths["episodes"] != audit["episodes"] or paths["actions"] != actions:
+            raise RuntimeError("Training paths disagree with training journals")
+        journals[JOURNAL] = {"sha256": paths["sha256"], "rows": paths["episodes"],
+                             "index_sha256": file_sha256(output / INDEX)}
     return {
         "environment": {key: environment[key] for key in
                         ("scene_sha256", "crowd_config_sha256", "asset_lock_sha256", "crowd_count")},
@@ -158,8 +167,7 @@ def training_block(environment, splits, journal, output, actions):
                           "geometry_sha256": tour_geometry_sha256(manifest)}
                    for name, (manifest, path) in splits.items()},
         "holdout": {"rule": HOLDOUT_RULE, **audit},
-        "journals": {"training-actions.jsonl": {
-            "sha256": file_sha256(output / "training-actions.jsonl"), "rows": rows}},
+        "journals": journals,
     }
 
 
@@ -280,7 +288,17 @@ def verify_checkpoint(checkpoint, seeds):
                 == {"episodes": holdout["episodes"], "endpoint_conflicts": 0},
                 "training route journal disagrees with the recorded audit")
         journal = training["journals"]
-        require(isinstance(journal, dict) and set(journal) == {"training-actions.jsonl"}
+        from .training_paths import INDEX, JOURNAL, read_index
+        required = {"training-actions.jsonl"}
+        if "training_paths.py" in package or JOURNAL in journal:
+            index = read_index(folder)
+            require(index["actions"] == actions and index["seed"] == seed
+                    and index["episodes"] == holdout["episodes"]
+                    and journal.get(JOURNAL) == {"sha256": index["sha256"], "rows": index["episodes"],
+                                                 "index_sha256": file_sha256(folder / INDEX)},
+                    "training paths do not match the checkpoint")
+            required.add(JOURNAL)
+        require(isinstance(journal, dict) and set(journal) == required
                 and isinstance(journal["training-actions.jsonl"], dict)
                 and is_sha256(journal["training-actions.jsonl"].get("sha256"))
                 and journal["training-actions.jsonl"].get("rows") == actions,

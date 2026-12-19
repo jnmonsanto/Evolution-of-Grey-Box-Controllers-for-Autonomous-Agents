@@ -13,6 +13,7 @@ from drl_baseline.hospital_navigation import EVALUATION_SEED, endpoint_conflict
 from drl_baseline.policy import MengFigure2Features
 from drl_baseline.ppo_config import MENG_PPO, StepLearningRate, effective_config
 from drl_baseline.sequential import classify
+from drl_baseline.training_paths import TrainingPaths, read_index
 
 STEPS = 1024
 SEED = 10
@@ -31,15 +32,18 @@ class Hospital(gym.Env):
         "goal": gym.spaces.Box(-1., 1., (2,), dtype=np.float32),
     })
 
-    def __init__(self, backend):
+    def __init__(self, backend, paths):
         self.backend = backend
+        self.paths = paths
         self.routes = []
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         route_seed, crowd = self.np_random.integers(0, 2**31 - 1, size=2)
         crowd_seed = self.backend.crowd_seed + int(crowd)
-        result = self.backend.reset(seed=route_seed, crowd_seed=crowd_seed)
+        if self.paths.total == STEPS:
+            return self.backend.reset(seed=route_seed, crowd_seed=crowd_seed)
+        result = self.paths.reset(route_seed, crowd_seed)
         route = self.backend.route
         if endpoint_conflict(route[0], route[-1], self.backend.held_out_pairs):
             raise RuntimeError("Training route overlaps a held-out endpoint pair")
@@ -48,7 +52,9 @@ class Hospital(gym.Env):
         return result
 
     def step(self, action):
-        return self.backend.step(action)
+        result = self.backend.step(action)
+        self.paths.record(action, result)
+        return result
 
 
 class UpdateCheck(BaseCallback):
@@ -84,7 +90,13 @@ class UpdateCheck(BaseCallback):
                 groups[key] += int(torch.count_nonzero(value.detach() != self.before[name]))
         if not all(groups.values()):
             raise RuntimeError(f"Missing encoder, actor or critic update: {groups}")
-        self.updates.append(dict(actions=self.num_timesteps, changed_parameters=groups))
+        digest = hashlib.sha256()
+        for name, value in sorted(self.model.policy.named_parameters()):
+            digest.update(f"{name}:{value.dtype}:{tuple(value.shape)}:".encode())
+            digest.update(value.detach().cpu().contiguous().numpy().tobytes())
+        metrics = {k: float(v) for k, v in self.model.logger.name_to_value.items() if k.startswith("train/")}
+        self.updates.append(dict(actions=self.num_timesteps, changed_parameters=groups,
+                                 parameters_sha256=digest.hexdigest(), metrics=metrics))
 
 
 def validate(backend, model, route, output):
@@ -114,9 +126,10 @@ def validate(backend, model, route, output):
                 clearance_m=float(info["clearance_m"]))
 
 
-def run(backend, output):
+def run(backend, output, replay_training=None):
     route = backend.evaluation_routes[0].copy()
-    hospital = Hospital(backend)
+    paths = TrainingPaths(backend, output, STEPS, SEED, replay_training)
+    hospital = Hospital(backend, paths)
     env = Monitor(hospital, filename=str(output / "episodes"))
     schedule = StepLearningRate(STEPS)
     checks = UpdateCheck()
@@ -127,10 +140,17 @@ def run(backend, output):
                     **{k: v for k, v in MENG_PPO.items() if k != "total_timesteps"}, verbose=1)
         save(output / "config.json", effective_config(model, schedule))
         model.learn(total_timesteps=STEPS, callback=checks)
+        paths.close(complete=True)
+        index = read_index(output)
         if [x["actions"] for x in checks.updates] != [512, STEPS]:
             raise RuntimeError("Expected two complete PPO rollouts")
         save(output / "training-routes.json", hospital.routes)
         save(output / "updates.json", checks.updates)
+        if replay_training is not None:
+            original = json.loads((replay_training / "updates.json").read_text())
+            if original != checks.updates:
+                raise RuntimeError("Training trajectories matched but PPO updates differed")
+            print("TRAINING_REPLAY_MATCH", index["actions"], "actions and two updates", flush=True)
         checkpoint = output / "turtlebot4_ppo.zip"
         model.save(checkpoint)
         expected = model.predict(checks.inputs, deterministic=True)[0]
@@ -145,10 +165,13 @@ def run(backend, output):
         if not np.isfinite(actual).all() or not np.array_equal(expected, actual):
             raise RuntimeError("Reloaded actions differ or are nonfinite")
         result = dict(formal=False, pose_source=backend.pose_source, actions=STEPS, seed=SEED, updates=len(checks.updates),
+                      training_paths_sha256=index["sha256"], replayed_training=replay_training is not None,
                       checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
                       identical_predictions=len(actual),
                       validation=validate(backend, restored, route, output))
         save(output / "summary.json", result)
         print("PPO_EXAMPLE_COMPLETE", json.dumps(result), flush=True)
     finally:
+        if not paths.stream.closed:
+            paths.close(complete=False)
         env.close()

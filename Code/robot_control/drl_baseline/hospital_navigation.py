@@ -233,6 +233,12 @@ class Pedestrians:
 
     def restore(self, state, continuation_seed, continuations=None):
         """Restore a frozen crowd state and reseed its future route choices."""
+        self.load_paths(state, continuations)
+        self.navigation.seed("crowd", continuation_seed)
+        self._write_transforms(reset=True)
+
+    def load_paths(self, state, continuations):
+        """Load walking geometry without touching the stage or the NavMesh."""
         positions = np.array(state["positions"], dtype=float).reshape(-1, 3)
         if positions.shape != self.positions.shape:
             raise ValueError(f"Manifest crowd has {len(positions)} people; the scene has {len(self.positions)}")
@@ -242,9 +248,9 @@ class Pedestrians:
         self.speeds = np.array(state["speeds"], dtype=float)
         self.paths = [np.array(path, dtype=float) for path in state["paths"]]
         self.waypoints = [int(index) for index in state["waypoints"]]
-        self.navigation.seed("crowd", continuation_seed)
+        if continuations is not None and len(continuations) != len(positions):
+            raise ValueError("Missing or extra pedestrian continuation lists")
         self.frozen_routes = None if continuations is None else [iter(paths) for paths in continuations]
-        self._write_transforms(reset=True)
 
     def plan_continuations(self, state, seed, seconds):
         """Generate enough frozen walking paths to cover the full round action budget."""
@@ -269,16 +275,23 @@ class Pedestrians:
             plans.append(choices)
         return plans
 
-    def start_route_capture(self):
-        """Capture each newly selected path for a bounded diagnostic run."""
+    def start_route_capture(self, *, ticks=False):
+        """Record every new path plus the XYZ coordinates for the current action."""
+        self.capture_ticks = [] if ticks else None
         self.route_capture = [[] for _ in self.paths]
 
     def stop_route_capture(self):
         captured = self.route_capture
         self.route_capture = None
+        self.capture_ticks = None
         return captured
 
     def step(self, dt):
+        self.advance(dt)
+        self._write_transforms()
+
+    def advance(self, dt):
+        """Advance the exact walking state for one physics tick."""
         for i, position in enumerate(self.positions):
             remaining = self.speeds[i] * dt
             while remaining > 1e-8:
@@ -303,4 +316,5 @@ class Pedestrians:
                     if getattr(self, "route_capture", None) is not None:
                         self.route_capture[i].append(self.paths[i].tolist())
                     self.waypoints[i] = 1
-        self._write_transforms()
+        if getattr(self, "capture_ticks", None) is not None:
+            self.capture_ticks.append(self.positions.astype("<f8", copy=False).tobytes())

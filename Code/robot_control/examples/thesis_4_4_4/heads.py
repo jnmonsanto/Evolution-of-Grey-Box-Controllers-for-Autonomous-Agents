@@ -29,7 +29,7 @@ def fingerprint(state):
 
 def verify(folder):
     checkpoint = folder / 'turtlebot4_ppo.zip'
-    assert file_sha256(checkpoint) == '60739e9271277356e16214679257d8c06cb11a9a523af0b9a8f271a06ee352e4'
+    assert file_sha256(checkpoint) == '71bab472e31d8d279985321f5af2499d90624e5169c932190934b0b2a022b87e'
     m = PPO.load(checkpoint, device='cpu')
     expected = json.loads((folder / 'weights.json').read_text())
     assert fingerprint(weights(m)) == expected['after']

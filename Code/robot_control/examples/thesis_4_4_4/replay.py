@@ -1,6 +1,7 @@
 """Replay the Section 4.4.4 checkpoint in one fresh Isaac process per procedure."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -44,16 +45,25 @@ def independent(backend, policy, panel):
     return rounds
 
 
-def compare(mode, rounds, output):
+def compare(mode, rounds, output, steps):
+    cursor = 0
     expected = read("validation.json")[mode]
     observed = []
     for r in rounds:
         for t in r["targets"]:
             if t["status"] == "attempted":
-                observed.append({**{k: r[k] for k in ("round", "leg", "crowd_seed", "offset_ticks",
+                segment = steps[cursor:cursor + t["actions"]]
+                cursor += t["actions"]
+                observed.append({"start_distance_m": segment[0][0],
+                                 "last_clearance_m": segment[-1][1],
+                                 "min_forward": min(s[2] for s in segment),
+                                 "max_forward": max(s[2] for s in segment),
+                                 **{k: r[k] for k in ("round", "leg", "crowd_seed", "offset_ticks",
                                  "trace_sha256", "observation_sha256", "crowd_sha256") if k in r},
                                  **{k: t[k] for k in ("target", "actions", "time_s", "outcome",
-                                                       "clearance_breach", "contact")}})
+                                                       "clearance_breach", "contact", "contact_body",
+                                                       "final_goal_distance_m", "path_length_m")}})
+    check(cursor == len(steps), "Unexpected extra actions")
     table10(mode, observed)
     differences = []
     if len(observed) != len(expected):
@@ -85,17 +95,27 @@ def drive(backend, panel, args):
         check(set(obs) == {"goal", "lidar"} and backend.route_progress.lookahead == .5, "Policy inputs")
         return model.predict(obs, deterministic=True)[0]
 
+    steps = []
+    step = backend.step
+
+    def measure(command):
+        start = math.dist(backend._pose()[:2], backend.goal[:2])
+        result = step(command)
+        steps.append((start, float(result[-1]["clearance_m"]), 0.25 * (1 + float(command[0]))))
+        return result
+
+    backend.step = measure
     if args.mode == "linked":
         rounds, errors = sequential.evaluate(backend, policy, panel)
         check(not errors, "Invalidated attempt")
     else:
         rounds = independent(backend, policy, panel)
-    compare(args.mode, rounds, args.output)
+    compare(args.mode, rounds, args.output, steps)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["linked", "independent"])
+    parser.add_argument("mode", choices=["train", "linked", "independent"])
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--output", type=Path, required=True, help="New directory for this procedure")
     args = parser.parse_args()
@@ -133,7 +153,11 @@ def main():
         try:
             backend.check_routes(panel["targets"])
             check(len(backend.pedestrians.positions) == 34, "Crowd count")
-            drive(backend, panel, args)
+            if args.mode == "train":
+                from repeat_fit import repeat
+                repeat(backend, panel, args.output)
+            else:
+                drive(backend, panel, args)
         finally:
             backend.close()
         status = 0

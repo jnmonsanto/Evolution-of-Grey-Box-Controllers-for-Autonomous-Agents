@@ -350,6 +350,17 @@ class CheckpointTests(unittest.TestCase):
             crowd_seed = 123456
             held_out_pairs = []
             sub_goal = np.zeros(2)
+            pose_source = "ground-truth"
+
+            def __init__(self):
+                from drl_baseline.hospital_navigation import Pedestrians
+                self.pedestrians = object.__new__(Pedestrians)
+                self.pedestrians.names = []
+                self.pedestrians.positions = np.empty((0, 3))
+                self.pedestrians.paths = self.pedestrians.waypoints = self.pedestrians.speeds = []
+
+            def round_start(self, route):
+                return {"position": route[0].tolist(), "orientation_wxyz": [1., 0., 0., 0.]}
 
             def observe(self):
                 return {"lidar": np.zeros((1, 80, 80), np.float32), "goal": np.zeros(2, np.float32)}
@@ -357,9 +368,11 @@ class CheckpointTests(unittest.TestCase):
             def reset(self, *, seed=None, crowd_seed=None):
                 self.steps = 0
                 self.route = np.array([[0.0, 9.0, 0.0], [5.0, 9.0, 0.0]])
-                return self.observe(), {}
+                return self.observe(), {"pose": np.zeros(4)}
 
             def step(self, action):
+                for _ in range(6):
+                    self.pedestrians.step(1/60)
                 self.steps += 1
                 ended = self.steps == 5
                 return self.observe(), 0.5, ended, False, {
@@ -399,6 +412,11 @@ class CheckpointTests(unittest.TestCase):
             self.assertEqual(([row["episode"] for row in routes], len(actions)), ([1, 2, 3], 12))
             record = json.loads((output / "checkpoint-record.json").read_text())
             self.assertEqual((record["schema"], record["actions"]), (CHECKPOINT_SCHEMA, 12))
+            from drl_baseline.training_paths import episodes, read_index, JOURNAL
+            paths = read_index(output)
+            self.assertEqual([len(ep["steps"]) for ep in episodes(output)], [5, 5, 2])
+            self.assertEqual(paths["sha256"], record["training"]["journals"][JOURNAL]["sha256"])
+            self.assertEqual(paths["actions"], 12)
             self.assertEqual(record["training"]["holdout"],
                              {"rule": "endpoint-pair-within-0.5m-either-direction/1",
                               "episodes": 3, "endpoint_conflicts": 0})

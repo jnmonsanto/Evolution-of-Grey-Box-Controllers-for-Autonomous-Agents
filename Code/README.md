@@ -4,9 +4,11 @@
 
 | Goal | Command after [shared setup](#shared-setup) | What happens |
 | --- | --- | --- |
-| [Reproduce thesis §4.4.4](#reproduce-thesis-444) | `records.py` or `replay.py` | Check the published numbers offline or drive the original checkpoint on the recorded routes and pedestrian paths |
+| [Reproduce thesis §4.4.4](#reproduce-thesis-444) | `records.py` or `replay.py` | Check the tables, repeat both training updates or validate the saved checkpoint |
 | [Train PPO for 1,024 actions](#train-ppo-for-1024-actions) | `run.py` | Two PPO updates, checkpoint save and reload, then one validation route with 34 moving pedestrians |
 | [Check the simulator without learning](#simulator-checks-without-learning) | `verify` or `verify-meng` | Inspect the scene, sensors and episode endings without updating weights or saving a policy |
+
+To [repeat a new training run](robot_control/examples/ppo_1024/README.md#repeat-training-from-recorded-paths), keep its output and pass `--replay-training` with that directory to a second run. PPO learns again using the saved robot routes and pedestrian paths. The original §4.4.4 package supports checkpoint validation and offline analysis of the reported training run.
 
 ## Shared setup
 
@@ -25,19 +27,20 @@ export PYTHONPATH="$PWD/Code/robot_control:$work/deps:$bundle"
 echo "$work"
 ```
 
-Keep this shell open and choose either workflow below. GPU 0 runs the simulator. Change `--gpu 0` if needed. Repeat setup for a fresh output directory on subsequent runs.
+Keep this shell open and choose a workflow below. GPU 0 runs the simulator. Change `--gpu 0` if needed. Repeat setup for a fresh output directory on subsequent runs.
 
 ## Reproduce thesis §4.4.4
 
-The [replay package](robot_control/examples/thesis_4_4_4/README.md) includes the original 1,024-action PPO checkpoint. From the repository root, `python3 Code/robot_control/examples/thesis_4_4_4/records.py` checks the files and recomputes Tables 4.9 and 4.10 without Isaac Sim. To drive the saved policy after shared setup, run the two procedures in separate processes.
+The [replay package](robot_control/examples/thesis_4_4_4/README.md) contains the 1,024-action checkpoint, three training routes and full pedestrian walks, plus all 25 validation legs and four walking schedules. Run `python3 Code/robot_control/examples/thesis_4_4_4/records.py` from the repository root to verify Tables 4.9–4.11 offline. After shared setup, run each command in its own process. Only the first command learns. The other two load the supplied checkpoint independently.
 
 ```bash
 replay="$PWD/Code/robot_control/examples/thesis_4_4_4"
+"$isaac_python" "$replay/replay.py" train --output "$work/recorded-fit"
 "$isaac_python" "$replay/replay.py" linked --output "$work/linked"
 "$isaac_python" "$replay/replay.py" independent --output "$work/independent"
 ```
 
-Look for `MATCH` and inspect each `comparison.json`. The four linked rounds stopped before target 1 after 586 actions in total. The 25 separate starts took 3,396 actions, with 23 clearance stops and two timeouts. Neither procedure recorded a contact or an arrival. For a new training run on generated inputs, use the example below.
+Look for `MATCH`. The training command compares both PPO updates, saved model state and 16 predictions. The four linked rounds stopped before target 1 after 694 actions in total. The 25 separate starts took 2,586 actions, with 24 clearance stops and one side table contact on leg 5. No attempt reached its target. These measurements cover a short implementation check. To train on newly generated inputs, use the example below.
 
 ## Train PPO for 1,024 actions
 

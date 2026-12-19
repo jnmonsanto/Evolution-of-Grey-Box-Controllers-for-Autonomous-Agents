@@ -1,5 +1,6 @@
 """Check the self-contained PPO example's saved evidence without Isaac or PyTorch."""
 import argparse
+import gzip
 import hashlib
 import json
 import math
@@ -33,6 +34,23 @@ def verify(folder, pose_source):
     require(digest == report["checkpoint_sha256"], "Checkpoint checksum mismatch")
     require(report["identical_predictions"] == 16, "Reload check incomplete")
 
+    # Older, already published examples predate training path capture.
+    if "training_paths_sha256" in report or (folder / "training-paths.json").exists():
+        paths = read("training-paths.json")
+        data = folder / "training-paths.jsonl.gz"
+        digest = hashlib.sha256(data.read_bytes()).hexdigest()
+        require(paths["sha256"] == digest == report["training_paths_sha256"], "Path checksum mismatch")
+        require(paths["schema"] == "drl_baseline.training_paths/2" and paths["seed"] == report["seed"]
+                and paths["pose_source"] == pose_source and len(paths["pedestrians"]) == 34,
+                "Unexpected training path settings")
+        with gzip.open(data, "rt") as f:
+            episodes = [json.loads(line) for line in f]
+        routes = read("training-routes.json")
+        require(len(routes) == len(episodes) == paths["episodes"], "Training route count")
+        for i, (row, route) in enumerate(zip(episodes, routes), 1):
+            require(row["episode"] == i and all(row[k] == route[k] for k in ("route", "route_seed", "crowd_seed"))
+                    and len(row["crowd"]["paths"]) == len(row["continuations"]) == 34, "Training route mismatch")
+        require(sum(len(x["steps"]) for x in episodes) == paths["actions"] == 1024, "Training steps")
     case = read("sample.json")
     result = report["validation"]
     require((case["route_set_seed"], case["route_index"], case["crowd_seed"]) == (64117, 0, 88201),

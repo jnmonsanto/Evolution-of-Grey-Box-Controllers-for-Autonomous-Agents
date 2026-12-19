@@ -2,8 +2,9 @@
 
 ## Choose the interface
 
-- [Reproduce §4.4.4](examples/thesis_4_4_4/README.md) checks the published numbers and replays the original checkpoint on 25 legs with four recorded crowds.
+- [Reproduce §4.4.4](examples/thesis_4_4_4/README.md) checks the recorded training walks and both PPO updates, then validates the saved checkpoint on 25 legs with four recorded crowds.
 - [1,024-action PPO example](examples/ppo_1024/README.md) trains, saves and reloads the adapted controller, then runs the reloaded policy on a separate route with 34 pedestrians.
+- [Repeat training on saved paths](examples/ppo_1024/README.md#repeat-training-from-recorded-paths) starts PPO from the seed and checks every action and both updates against the new recording.
 - [Simulator checks without learning](examples/ppo_1024/README.md#simulator-checks) exercise the hospital without updating the policy.
 - [Interactive ROS 2](turtlebot4/README.md) exposes simulator odometry, transforms, LiDAR and RGB-D. Use it to inspect frames, timing and commands.
 - [Direct Isaac Sim](drl_baseline/README.md) uses the native chassis pose throughout waypoint traversal with a 0.5 m lookahead. The planned LiDAR versus LiDAR plus RGB-D study holds guidance fixed. [Static route screening and pedestrian steering](drl_baseline/README.md#hospital-route-clearance-and-scripted-pedestrian-avoidance) cover the lower stair and a separate scripted validation option.

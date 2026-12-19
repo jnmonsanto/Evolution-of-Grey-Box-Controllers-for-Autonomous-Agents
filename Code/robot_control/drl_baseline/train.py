@@ -261,6 +261,7 @@ def train(backend, args, scenarios):
     manifest = getattr(args, "loaded_manifest", None)
     if backend.navigation:
         from .evaluation_manifest import held_out_pairs
+        from .training_paths import TrainingPaths
 
         splits = (manifest, args.loaded_validation)
         manifest_pairs = [pair for split in splits for pair in held_out_pairs(split)]
@@ -288,7 +289,9 @@ def train(backend, args, scenarios):
                 route_seed, crowd_seed = self.np_random.integers(0, 2**31 - 1, size=2)
                 self.scenario = f"route-{route_seed}"
                 self.episode_crowd_seed = backend.crowd_seed + int(crowd_seed)
-                result = backend.reset(seed=route_seed, crowd_seed=self.episode_crowd_seed)
+                if not journal["open"] or journal["actions"] >= args.steps:
+                    return backend.reset(seed=route_seed, crowd_seed=self.episode_crowd_seed)
+                result = paths.reset(route_seed, self.episode_crowd_seed)
                 route = backend.route
                 if journal["open"]:
                     # Log the actual sampled coordinates: a seed alone does not pin a NavMesh bake.
@@ -311,6 +314,7 @@ def train(backend, args, scenarios):
             if backend.navigation:
                 info["crowd_seed"] = self.episode_crowd_seed
             if backend.navigation and journal["open"]:
+                paths.record(action, (observation, reward, terminated, truncated, info))
                 # Preserve the actual guidance and motion for each target, including early stops.
                 demand = {
                     "episode": episode_index, "action_index": backend.steps,
@@ -359,9 +363,13 @@ def train(backend, args, scenarios):
         save_freq=args.checkpoint_every, save_path=str(args.output / "checkpoints"),
         name_prefix="turtlebot4_ppo",
     ) if args.checkpoint_every else None
+    if backend.navigation:
+        paths = TrainingPaths(backend, args.output, args.steps, args.seed, getattr(args, "replay_training", None))
     start = time.monotonic()
+    learned = False
     try:
         model.learn(total_timesteps=args.steps, callback=callbacks)
+        learned = True
     except BaseException as error:
         (args.output / "learning-status.json").write_text(json.dumps({
             "status": "interrupted", "actions": model.num_timesteps,
@@ -369,14 +377,15 @@ def train(backend, args, scenarios):
         }, indent=2) + "\n")
         raise
     finally:
+        if not learned:
+            env.close()
         if backend.navigation:
-            step_log.flush()
-            route_log.flush()
+            step_log.close()
+            route_log.close()
+            paths.close(learned)
     training_wall_time = time.monotonic() - start
     if backend.navigation:
         journal["open"] = False
-        route_log.close()
-        step_log.close()
     checkpoint = args.output / "turtlebot4_ppo"
     model.save(checkpoint)
     stored = checkpoint.with_suffix(".zip")
@@ -389,11 +398,14 @@ def train(backend, args, scenarios):
     }, indent=2) + "\n")
     print(f"Saved final PPO checkpoint at {model.num_timesteps} steps", flush=True)
     reloaded = PPO.load(checkpoint, env=env, device=args.device)
-    observation = env.reset()[0]
-    action, _ = reloaded.predict(observation, deterministic=True)
-    assert env.action_space.contains(action)
-    _, reward, _, _, info = env.step(action)
-    assert np.isfinite(reward) and info["time_s"] == 0.1
+    try:
+        observation = env.reset()[0]
+        action, _ = reloaded.predict(observation, deterministic=True)
+        assert env.action_space.contains(action)
+        _, reward, _, _, info = env.step(action)
+        assert np.isfinite(reward) and info["time_s"] == 0.1
+    finally:
+        env.close()
     training = None
     if backend.navigation:
         from .provenance import training_block

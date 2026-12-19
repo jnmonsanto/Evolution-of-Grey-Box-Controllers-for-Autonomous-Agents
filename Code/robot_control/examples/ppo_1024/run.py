@@ -11,6 +11,8 @@ def main():
     parser.add_argument("--gpu", type=int, default=0, help="Isaac GPU index (PPO uses CPU)")
     parser.add_argument("--output", type=Path, required=True, help="New directory for this run")
     parser.add_argument("--pose-source", choices=("ground-truth", "wheel-imu"), default="ground-truth")
+    parser.add_argument("--replay-training", type=Path,
+                        help="Relearn using a previous example's recorded robot and pedestrian routes")
     args = parser.parse_args()
     output = args.output.resolve()
     if args.gpu < 0 or output.exists():
@@ -39,7 +41,7 @@ def main():
         backend = IsaacEpisode(SCENE.resolve(), max_steps=600, crowd_config=CROWD_CONFIG,
                                pose_source=args.pose_source)
         try:
-            run(backend, output)
+            run(backend, output, args.replay_training)
         finally:
             backend.close()
         status = 0

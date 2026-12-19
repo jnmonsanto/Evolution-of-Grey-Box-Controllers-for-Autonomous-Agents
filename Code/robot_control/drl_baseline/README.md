@@ -4,7 +4,11 @@
 
 After [setup](../examples/ppo_1024/README.md#set-up), `run.py` updates PPO after each of two 512-action rollouts within one training run. The `verify` and `verify-meng` commands only exercise the simulator. The [full protocol](#full-meng-based-hospital-run) has a separate training budget and evaluation inputs.
 
-For the [§4.4.4 replay](../examples/thesis_4_4_4/README.md), use the published checkpoint and original validation panel. The diagnostic runner compares four linked rounds and 25 separate starts with the recorded outcomes and traces. Keep the formal evaluation gates in place for the full study.
+For populated hospital training, [TrainingPaths](training_paths.py) writes one compressed JSON line per episode in `training-paths.jsonl.gz`. Each includes the robot start and route, initial pedestrian state, speeds, all continuations and actions through the final partial episode. Each action stores the six arrays of pedestrian foot positions in metres as Base64 little-endian float64 (`xyz_f64le`, shape 6 × pedestrians × 3), plus a checksum, policy observation digest, command, chassis pose, reward and ending flags. The completion index `training-paths.json` records timing, pedestrian order, seed, pose source, counts and file hash. Keep both files with the checkpoint and journals. An interrupted recording without the index cannot be used for retraining.
+
+[Repeat the short training example](../examples/ppo_1024/README.md#repeat-training-from-recorded-paths) to check a fresh policy against a recording. Live replay requires exact agreement. The offline walker returns recorded coordinates and allows 1 nm of rounding error when independently integrating the paths. The journal does not contain every physics state or the PPO rollout buffer. The formal training and scoring requirements still apply.
+
+For the [§4.4.4 replay](../examples/thesis_4_4_4/README.md), use `replay.py train` for both updates on the recorded training paths. Use `linked` and `independent` for the published checkpoint and validation panel. The diagnostic runner compares four linked rounds and 25 separate starts with the recorded outcomes and traces. Keep the formal evaluation gates in place for the full study.
 
 ## Reading a run
 
