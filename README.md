@@ -4,6 +4,10 @@ José Nuno Monsanto · Mestrado em Engenharia Informática · Universidade de Co
 
 This repository contains the simulation scenes, robot controllers and tests for a study of grey-box navigation. The current TurtleBot 4 baseline adapts Meng’s PPO architecture. It combines up to five 10 Hz LiDAR scans in an 80 × 80 grid. Native simulated odometry supplies the position and heading for a 0.5 m lookahead. The policy sees only the grid and the robot-relative sub-goal. The planned study will add RGB-D and compare the learned controller with evolved trees that reuse the perception network.
 
+[Read the interim thesis (PDF, 70 pages)](Thesis.pdf) · 19 December 2026
+
+Section 4.4.3 covers scripted simulator checks. Section 4.4.4 reports the [recorded 1,024-action PPO experiment](Code/robot_control/examples/thesis_4_4_4/README.md), including repeated training and validation after reload. Section 4.4.5 compares two obstacles below the scan plane. This review draft precedes full training. The acknowledgements and appendix are unfinished.
+
 ## Choose a workflow
 
 | Goal | Command after [shared setup](#shared-setup) | What happens |
