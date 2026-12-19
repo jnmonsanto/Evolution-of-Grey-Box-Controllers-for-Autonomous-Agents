@@ -4,6 +4,8 @@
 
 After [setup](../examples/ppo_1024/README.md#set-up), `run.py` updates PPO after each of two 512-action rollouts within one training run. The `verify` and `verify-meng` commands only exercise the simulator. The [full protocol](#full-meng-based-hospital-run) has a separate training budget and evaluation inputs.
 
+For the [§4.4.4 replay](../examples/thesis_4_4_4/README.md), use the published checkpoint and original validation panel. The diagnostic runner compares four linked rounds and 25 separate starts with the recorded outcomes and traces. Keep the formal evaluation gates in place for the full study.
+
 ## Reading a run
 
 Use the [episode backend](isaac_episode.py) to distinguish the policy observation from the episode ending. Each action holds forward speed in 0–0.5 m/s and yaw rate in ±2 rad/s for six 60 Hz ticks. The policy sees a ranked 80 × 80 grid of up to five 10 Hz scans in the 0.20–12 m range and a relative sub-goal. It receives no privileged pose. The [raster](observations.py) covers a 10 m square with 12.5 cm cells. Store points in each scan’s robot frame without compensating earlier scans for later motion. Ignore points outside the grid. A newer return replaces an older one in the same cell. The first reset scan has rank 1.0. With two scans their ranks are 0.8 and 1.0. Five scans span 0.4 s and use ranks from 0.2 to 1.0 within the 0.5 s window. Empty cells can include obscured objects.

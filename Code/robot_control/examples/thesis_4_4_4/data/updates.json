@@ -1,0 +1,682 @@
+[
+  {
+    "step": 512,
+    "metrics": {
+      "train/learning_rate": 0.001,
+      "train/entropy_loss": -2.8415213584899903,
+      "train/policy_gradient_loss": -0.007360358803998679,
+      "train/value_loss": 12.260270017385483,
+      "train/approx_kl": 0.005635041743516922,
+      "train/clip_fraction": 0.0814453125,
+      "train/loss": 2.646115779876709,
+      "train/explained_variance": 0.0013213157653808594,
+      "train/std": 1.003491759300232,
+      "train/n_updates": 10.0,
+      "train/clip_range": 0.2
+    },
+    "before": "866702919c398670fedfb2bdc597e24ee742350eea53e24debc4f2338818be93",
+    "after": "ad024aecc5a0b9db8b28943e01ea145439039de1f25a2ba2910a333501a4d74c",
+    "tensors": {
+      "log_std": {
+        "elements": 2,
+        "changed": 2,
+        "l2": 0.01276507625207304,
+        "max_abs": 0.011791466735303402
+      },
+      "features_extractor.convolution.0.weight": {
+        "elements": 288,
+        "changed": 288,
+        "l2": 0.17028344262168196,
+        "max_abs": 0.02614113688468933
+      },
+      "features_extractor.convolution.0.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.05585223537982794,
+        "max_abs": 0.01865418255329132
+      },
+      "features_extractor.convolution.2.weight": {
+        "elements": 18432,
+        "changed": 18432,
+        "l2": 1.1193412203053923,
+        "max_abs": 0.02451910451054573
+      },
+      "features_extractor.convolution.2.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.060170978256449764,
+        "max_abs": 0.022439666092395782
+      },
+      "features_extractor.ema.coordinate.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.010668524661335011,
+        "max_abs": 0.0037239789962768555
+      },
+      "features_extractor.ema.coordinate.bias": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.010248137528735012,
+        "max_abs": 0.008313208818435669
+      },
+      "features_extractor.ema.local.weight": {
+        "elements": 576,
+        "changed": 576,
+        "l2": 0.09802242801158646,
+        "max_abs": 0.010128743946552277
+      },
+      "features_extractor.ema.local.bias": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.029597101491537627,
+        "max_abs": 0.015020450577139854
+      },
+      "features_extractor.ema.norm.weight": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.030547670059226855,
+        "max_abs": 0.017459392547607422
+      },
+      "features_extractor.ema.norm.bias": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.029087468497131657,
+        "max_abs": 0.010702468454837799
+      },
+      "features_extractor.mobile_input.0.weight": {
+        "elements": 288,
+        "changed": 288,
+        "l2": 0.18876913279110494,
+        "max_abs": 0.02626984938979149
+      },
+      "features_extractor.mobile_input.0.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.04710296833802336,
+        "max_abs": 0.016876980662345886
+      },
+      "features_extractor.mobile.0.0.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.5067608221457679,
+        "max_abs": 0.03175237774848938
+      },
+      "features_extractor.mobile.0.1.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.08256404796713991,
+        "max_abs": 0.027089476585388184
+      },
+      "features_extractor.mobile.0.1.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.0772665446523894,
+        "max_abs": 0.023715708404779434
+      },
+      "features_extractor.mobile.0.3.weight": {
+        "elements": 576,
+        "changed": 576,
+        "l2": 0.288848620298688,
+        "max_abs": 0.028435014188289642
+      },
+      "features_extractor.mobile.0.4.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.08478690467377502,
+        "max_abs": 0.022425413131713867
+      },
+      "features_extractor.mobile.0.4.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.06184948710256723,
+        "max_abs": 0.018461238592863083
+      },
+      "features_extractor.mobile.0.6.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.5300767368303599,
+        "max_abs": 0.030854716897010803
+      },
+      "features_extractor.mobile.0.7.weight": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.05869692696142779,
+        "max_abs": 0.020491719245910645
+      },
+      "features_extractor.mobile.0.7.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.044157722372112324,
+        "max_abs": 0.018947189673781395
+      },
+      "features_extractor.mobile.1.0.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.5339721872196982,
+        "max_abs": 0.03375214338302612
+      },
+      "features_extractor.mobile.1.1.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.09305048769951929,
+        "max_abs": 0.024988532066345215
+      },
+      "features_extractor.mobile.1.1.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.08813329215758602,
+        "max_abs": 0.02377859689295292
+      },
+      "features_extractor.mobile.1.3.weight": {
+        "elements": 576,
+        "changed": 576,
+        "l2": 0.273727675984489,
+        "max_abs": 0.026615455746650696
+      },
+      "features_extractor.mobile.1.4.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.09151518288757528,
+        "max_abs": 0.020795583724975586
+      },
+      "features_extractor.mobile.1.4.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.06044080004361686,
+        "max_abs": 0.01583063416182995
+      },
+      "features_extractor.mobile.1.6.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.49619145072401905,
+        "max_abs": 0.03219357132911682
+      },
+      "features_extractor.mobile.1.7.weight": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.06052480825853312,
+        "max_abs": 0.02252054214477539
+      },
+      "features_extractor.mobile.1.7.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.04464530379456209,
+        "max_abs": 0.014391258358955383
+      },
+      "features_extractor.cbam.channel.0.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.11259159622306389,
+        "max_abs": 0.015422090888023376
+      },
+      "features_extractor.cbam.channel.0.bias": {
+        "elements": 4,
+        "changed": 4,
+        "l2": 0.02010782308734747,
+        "max_abs": 0.013338194228708744
+      },
+      "features_extractor.cbam.channel.2.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.12618869751502387,
+        "max_abs": 0.027078598737716675
+      },
+      "features_extractor.cbam.channel.2.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.06618597742768074,
+        "max_abs": 0.024888046085834503
+      },
+      "features_extractor.cbam.spatial.weight": {
+        "elements": 98,
+        "changed": 98,
+        "l2": 0.14819798059833472,
+        "max_abs": 0.023973941802978516
+      },
+      "features_extractor.cbam.spatial.bias": {
+        "elements": 1,
+        "changed": 1,
+        "l2": 0.014736219309270382,
+        "max_abs": 0.014736219309270382
+      },
+      "features_extractor.mobile_embedding.0.weight": {
+        "elements": 131072,
+        "changed": 131072,
+        "l2": 3.165942051781034,
+        "max_abs": 0.034814588725566864
+      },
+      "features_extractor.mobile_embedding.0.bias": {
+        "elements": 256,
+        "changed": 256,
+        "l2": 0.10581624681807479,
+        "max_abs": 0.018375076353549957
+      },
+      "features_extractor.goal.0.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.14160403717099584,
+        "max_abs": 0.02430647611618042
+      },
+      "features_extractor.goal.0.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.10124479208046915,
+        "max_abs": 0.02258860319852829
+      },
+      "features_extractor.goal.2.weight": {
+        "elements": 4096,
+        "changed": 3603,
+        "l2": 0.4936217855456477,
+        "max_abs": 0.02408667071722448
+      },
+      "features_extractor.goal.2.bias": {
+        "elements": 64,
+        "changed": 58,
+        "l2": 0.07669756647481041,
+        "max_abs": 0.02051629312336445
+      },
+      "features_extractor.fusion.0.weight": {
+        "elements": 344064,
+        "changed": 341574,
+        "l2": 3.866885707330423,
+        "max_abs": 0.02969125658273697
+      },
+      "features_extractor.fusion.0.bias": {
+        "elements": 256,
+        "changed": 256,
+        "l2": 0.09909133168079427,
+        "max_abs": 0.018149778246879578
+      },
+      "mlp_extractor.policy_net.0.weight": {
+        "elements": 65536,
+        "changed": 65529,
+        "l2": 0.48489355562781705,
+        "max_abs": 0.009805213660001755
+      },
+      "mlp_extractor.policy_net.0.bias": {
+        "elements": 256,
+        "changed": 256,
+        "l2": 0.03564392438406469,
+        "max_abs": 0.0060194553807377815
+      },
+      "mlp_extractor.value_net.0.weight": {
+        "elements": 32768,
+        "changed": 32768,
+        "l2": 1.9382778461377586,
+        "max_abs": 0.03020414337515831
+      },
+      "mlp_extractor.value_net.0.bias": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.1003518969782607,
+        "max_abs": 0.016064072027802467
+      },
+      "action_net.weight": {
+        "elements": 512,
+        "changed": 512,
+        "l2": 0.122781517765759,
+        "max_abs": 0.02119319833582267
+      },
+      "action_net.bias": {
+        "elements": 2,
+        "changed": 2,
+        "l2": 0.00222088198598759,
+        "max_abs": 0.0021224108058959246
+      },
+      "value_net.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.39552359538936516,
+        "max_abs": 0.04228215850889683
+      },
+      "value_net.bias": {
+        "elements": 1,
+        "changed": 1,
+        "l2": 0.028905818238854408,
+        "max_abs": 0.028905818238854408
+      }
+    },
+    "changed": 606520,
+    "elements": 609516
+  },
+  {
+    "step": 1024,
+    "metrics": {
+      "train/learning_rate": 0.001,
+      "train/entropy_loss": -2.835619741678238,
+      "train/policy_gradient_loss": -0.006361858057789505,
+      "train/value_loss": 5.146453659981489,
+      "train/approx_kl": 0.011257970705628395,
+      "train/clip_fraction": 0.099609375,
+      "train/loss": 0.5888927578926086,
+      "train/explained_variance": -0.03951215744018555,
+      "train/std": 0.9898135662078857,
+      "train/n_updates": 20.0,
+      "train/clip_range": 0.2
+    },
+    "before": "ad024aecc5a0b9db8b28943e01ea145439039de1f25a2ba2910a333501a4d74c",
+    "after": "c94aed893a703be17ce7f6212f8cd5fb8cf215aa4909647397b7af906f5224e6",
+    "tensors": {
+      "log_std": {
+        "elements": 2,
+        "changed": 2,
+        "l2": 0.023447941837369504,
+        "max_abs": 0.022968923207372427
+      },
+      "features_extractor.convolution.0.weight": {
+        "elements": 288,
+        "changed": 288,
+        "l2": 0.18342737029154949,
+        "max_abs": 0.026533111929893494
+      },
+      "features_extractor.convolution.0.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.022710361824080424,
+        "max_abs": 0.008287308737635612
+      },
+      "features_extractor.convolution.2.weight": {
+        "elements": 18432,
+        "changed": 18432,
+        "l2": 1.1325809243104377,
+        "max_abs": 0.03335501253604889
+      },
+      "features_extractor.convolution.2.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.03473497375576336,
+        "max_abs": 0.013107513543218374
+      },
+      "features_extractor.ema.coordinate.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.01150114436632442,
+        "max_abs": 0.0035141706466674805
+      },
+      "features_extractor.ema.coordinate.bias": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.015461697101545793,
+        "max_abs": 0.009081275551579893
+      },
+      "features_extractor.ema.local.weight": {
+        "elements": 576,
+        "changed": 576,
+        "l2": 0.12551234774386066,
+        "max_abs": 0.012598540633916855
+      },
+      "features_extractor.ema.local.bias": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.03784003944326198,
+        "max_abs": 0.02667306549847126
+      },
+      "features_extractor.ema.norm.weight": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.04166973143192124,
+        "max_abs": 0.023023128509521484
+      },
+      "features_extractor.ema.norm.bias": {
+        "elements": 8,
+        "changed": 8,
+        "l2": 0.016825919276297886,
+        "max_abs": 0.007549480767920613
+      },
+      "features_extractor.mobile_input.0.weight": {
+        "elements": 288,
+        "changed": 288,
+        "l2": 0.20125639928178987,
+        "max_abs": 0.02974027395248413
+      },
+      "features_extractor.mobile_input.0.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.040786704179291755,
+        "max_abs": 0.017259165877476335
+      },
+      "features_extractor.mobile.0.0.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.5860908555580849,
+        "max_abs": 0.042972296476364136
+      },
+      "features_extractor.mobile.0.1.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.08959424957809445,
+        "max_abs": 0.03187096118927002
+      },
+      "features_extractor.mobile.0.1.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.05428577656476799,
+        "max_abs": 0.01813293807208538
+      },
+      "features_extractor.mobile.0.3.weight": {
+        "elements": 576,
+        "changed": 576,
+        "l2": 0.29321673162473155,
+        "max_abs": 0.04105721414089203
+      },
+      "features_extractor.mobile.0.4.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.0763971270222554,
+        "max_abs": 0.02516460418701172
+      },
+      "features_extractor.mobile.0.4.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.04972771827446638,
+        "max_abs": 0.01800041925162077
+      },
+      "features_extractor.mobile.0.6.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.532572670505727,
+        "max_abs": 0.03869764506816864
+      },
+      "features_extractor.mobile.0.7.weight": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.05185030685499247,
+        "max_abs": 0.022215604782104492
+      },
+      "features_extractor.mobile.0.7.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.03442702819208279,
+        "max_abs": 0.012150142865721136
+      },
+      "features_extractor.mobile.1.0.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.5706816370561999,
+        "max_abs": 0.03987255319952965
+      },
+      "features_extractor.mobile.1.1.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.07969400484305723,
+        "max_abs": 0.026358604431152344
+      },
+      "features_extractor.mobile.1.1.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.05251665667698412,
+        "max_abs": 0.018986022099852562
+      },
+      "features_extractor.mobile.1.3.weight": {
+        "elements": 576,
+        "changed": 576,
+        "l2": 0.27315403697418916,
+        "max_abs": 0.039017073810100555
+      },
+      "features_extractor.mobile.1.4.weight": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.09167071028568836,
+        "max_abs": 0.027302980422973633
+      },
+      "features_extractor.mobile.1.4.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.04152338648742816,
+        "max_abs": 0.015883798245340586
+      },
+      "features_extractor.mobile.1.6.weight": {
+        "elements": 2048,
+        "changed": 2048,
+        "l2": 0.43354987116931204,
+        "max_abs": 0.035840779542922974
+      },
+      "features_extractor.mobile.1.7.weight": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.05087568663632209,
+        "max_abs": 0.021731019020080566
+      },
+      "features_extractor.mobile.1.7.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.03572221159136022,
+        "max_abs": 0.012357521103695035
+      },
+      "features_extractor.cbam.channel.0.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.06975536237416897,
+        "max_abs": 0.01991448551416397
+      },
+      "features_extractor.cbam.channel.0.bias": {
+        "elements": 4,
+        "changed": 4,
+        "l2": 0.012806497523792376,
+        "max_abs": 0.010215209098532796
+      },
+      "features_extractor.cbam.channel.2.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.09517516181540428,
+        "max_abs": 0.028010711073875427
+      },
+      "features_extractor.cbam.channel.2.bias": {
+        "elements": 32,
+        "changed": 32,
+        "l2": 0.052903075007371445,
+        "max_abs": 0.025188233703374863
+      },
+      "features_extractor.cbam.spatial.weight": {
+        "elements": 98,
+        "changed": 98,
+        "l2": 0.07816576628254975,
+        "max_abs": 0.023091744631528854
+      },
+      "features_extractor.cbam.spatial.bias": {
+        "elements": 1,
+        "changed": 1,
+        "l2": 0.005912721157073975,
+        "max_abs": 0.005912721157073975
+      },
+      "features_extractor.mobile_embedding.0.weight": {
+        "elements": 131072,
+        "changed": 131070,
+        "l2": 3.0853285583539902,
+        "max_abs": 0.043611456640064716
+      },
+      "features_extractor.mobile_embedding.0.bias": {
+        "elements": 256,
+        "changed": 256,
+        "l2": 0.09407989727566674,
+        "max_abs": 0.020651615224778652
+      },
+      "features_extractor.goal.0.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.1838496078856555,
+        "max_abs": 0.029548734426498413
+      },
+      "features_extractor.goal.0.bias": {
+        "elements": 64,
+        "changed": 64,
+        "l2": 0.07717059956705909,
+        "max_abs": 0.01883432373870164
+      },
+      "features_extractor.goal.2.weight": {
+        "elements": 4096,
+        "changed": 3620,
+        "l2": 0.640764130827937,
+        "max_abs": 0.029912084341049194
+      },
+      "features_extractor.goal.2.bias": {
+        "elements": 64,
+        "changed": 58,
+        "l2": 0.055901966661530855,
+        "max_abs": 0.018808900378644466
+      },
+      "features_extractor.fusion.0.weight": {
+        "elements": 344064,
+        "changed": 342337,
+        "l2": 3.2840289117004278,
+        "max_abs": 0.04361678380519152
+      },
+      "features_extractor.fusion.0.bias": {
+        "elements": 256,
+        "changed": 256,
+        "l2": 0.07140155069560095,
+        "max_abs": 0.013671193737536669
+      },
+      "mlp_extractor.policy_net.0.weight": {
+        "elements": 65536,
+        "changed": 65516,
+        "l2": 0.8722366793560132,
+        "max_abs": 0.018941916525363922
+      },
+      "mlp_extractor.policy_net.0.bias": {
+        "elements": 256,
+        "changed": 256,
+        "l2": 0.05342738233441511,
+        "max_abs": 0.009797738952329382
+      },
+      "mlp_extractor.value_net.0.weight": {
+        "elements": 32768,
+        "changed": 32768,
+        "l2": 1.0573861615655635,
+        "max_abs": 0.03594305366277695
+      },
+      "mlp_extractor.value_net.0.bias": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.02526707669345204,
+        "max_abs": 0.005397710483521223
+      },
+      "action_net.weight": {
+        "elements": 512,
+        "changed": 512,
+        "l2": 0.11220911720583304,
+        "max_abs": 0.02257189666852355
+      },
+      "action_net.bias": {
+        "elements": 2,
+        "changed": 2,
+        "l2": 0.003237162732037551,
+        "max_abs": 0.0031696249498054385
+      },
+      "value_net.weight": {
+        "elements": 128,
+        "changed": 128,
+        "l2": 0.11329463087092193,
+        "max_abs": 0.012861452996730804
+      },
+      "value_net.bias": {
+        "elements": 1,
+        "changed": 1,
+        "l2": 0.00861712358891964,
+        "max_abs": 0.00861712358891964
+      }
+    },
+    "changed": 607285,
+    "elements": 609516
+  }
+]

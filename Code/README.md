@@ -4,12 +4,13 @@
 
 | Goal | Command after [shared setup](#shared-setup) | What happens |
 | --- | --- | --- |
+| [Reproduce thesis §4.4.4](#reproduce-thesis-444) | `records.py` or `replay.py` | Check the published numbers offline or drive the original checkpoint on the recorded routes and pedestrian paths |
 | [Train PPO for 1,024 actions](#train-ppo-for-1024-actions) | `run.py` | Two PPO updates, checkpoint save and reload, then one validation route with 34 moving pedestrians |
 | [Check the simulator without learning](#simulator-checks-without-learning) | `verify` or `verify-meng` | Inspect the scene, sensors and episode endings without updating weights or saving a policy |
 
 ## Shared setup
 
-Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. Neither workflow requires ROS 2 or a previous checkpoint.
+Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. The repository includes the checkpoint for §4.4.4. All three workflows run without ROS 2.
 
 ```bash
 set -eo pipefail
@@ -25,6 +26,18 @@ echo "$work"
 ```
 
 Keep this shell open and choose either workflow below. GPU 0 runs the simulator. Change `--gpu 0` if needed. Repeat setup for a fresh output directory on subsequent runs.
+
+## Reproduce thesis §4.4.4
+
+The [replay package](robot_control/examples/thesis_4_4_4/README.md) includes the original 1,024-action PPO checkpoint. From the repository root, `python3 Code/robot_control/examples/thesis_4_4_4/records.py` checks the files and recomputes Tables 4.9 and 4.10 without Isaac Sim. To drive the saved policy after shared setup, run the two procedures in separate processes.
+
+```bash
+replay="$PWD/Code/robot_control/examples/thesis_4_4_4"
+"$isaac_python" "$replay/replay.py" linked --output "$work/linked"
+"$isaac_python" "$replay/replay.py" independent --output "$work/independent"
+```
+
+Look for `MATCH` and inspect each `comparison.json`. The four linked rounds stopped before target 1 after 586 actions in total. The 25 separate starts took 3,396 actions, with 23 clearance stops and two timeouts. Neither procedure recorded a contact or an arrival. For a new training run on generated inputs, use the example below.
 
 ## Train PPO for 1,024 actions
 

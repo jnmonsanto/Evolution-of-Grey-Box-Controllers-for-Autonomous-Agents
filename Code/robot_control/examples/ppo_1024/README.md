@@ -4,6 +4,8 @@
 
 This example runs two PPO updates in the Isaac Sim hospital, saves the policy, reloads it and lets the reloaded policy drive one held-out route with 34 moving pedestrians. It generates its routes and crowd locally. You can start from a clean clone without a checkpoint, route manifest, separate launcher or ROS 2 session.
 
+**Looking for the exact trials in §4.4.4?** The [checkpoint replay](../thesis_4_4_4/README.md) uses the original policy, routes and pedestrian paths. This example trains a new policy.
+
 ## Set up
 
 Use a Linux machine with a supported NVIDIA GPU and driver, [Isaac Sim 6.0.1](https://docs.isaacsim.omniverse.nvidia.com/6.0.1/installation/requirements.html), its bundled PyTorch and access to the [external hospital assets](../../../Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete Isaac's initial setup before running headlessly. Allow time for asset downloads, shader compilation and navigation mesh generation on first launch.
