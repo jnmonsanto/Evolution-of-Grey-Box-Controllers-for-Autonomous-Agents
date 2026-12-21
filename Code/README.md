@@ -1,18 +1,22 @@
 # Hospital navigation with TurtleBot 4
 
+[Interim thesis · 21 December 2026 · 86 pages](Thesis.pdf)
+
+The study asks how far an evolved tree can explain a robot’s choice of motion when some of its inputs come from a neural network. Section 4.6.4 (printed pp. 56–60, PDF pp. 74–78) reports the short PPO experiment. Section 5.2 describes the planned comparison with genetic programming.
+
 ## Choose a workflow
 
 | Goal | Command after [shared setup](#shared-setup) | What happens |
 | --- | --- | --- |
-| [Reproduce thesis §4.4.4](#reproduce-thesis-444) | `records.py` or `replay.py` | Check the tables, repeat both training updates or validate the saved checkpoint |
+| [Reproduce thesis §4.6.4](#reproduce-thesis-464) | `records.py` or `replay.py` | Check the tables, repeat both training updates or validate the saved checkpoint |
 | [Train PPO for 1,024 actions](#train-ppo-for-1024-actions) | `run.py` | Two PPO updates, checkpoint save and reload, then one validation route with 34 moving pedestrians |
 | [Check the simulator without learning](#simulator-checks-without-learning) | `verify` or `verify-meng` | Inspect the scene, sensors and episode endings without updating weights or saving a policy |
 
-To [repeat a new training run](robot_control/examples/ppo_1024/README.md#repeat-training-from-recorded-paths), keep its output and pass `--replay-training` with that directory to a second run. PPO learns again using the saved robot routes and pedestrian paths. The original §4.4.4 package supports checkpoint validation and offline analysis of the reported training run.
+To [repeat a new training run](robot_control/examples/ppo_1024/README.md#repeat-training-from-recorded-paths), keep its output and pass `--replay-training` with that directory to a second run. PPO learns again using the saved robot routes and pedestrian paths. The original §4.6.4 package supports checkpoint validation and offline analysis of the reported training run.
 
 ## Shared setup
 
-Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. The repository includes the checkpoint for §4.4.4. All three workflows run without ROS 2.
+Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. The repository includes the checkpoint for §4.6.4. All three workflows run without ROS 2.
 
 ```bash
 set -eo pipefail
@@ -29,7 +33,7 @@ echo "$work"
 
 Keep this shell open and choose a workflow below. GPU 0 runs the simulator. Change `--gpu 0` if needed. Repeat setup for a fresh output directory on subsequent runs.
 
-## Reproduce thesis §4.4.4
+## Reproduce thesis §4.6.4
 
 The [replay package](robot_control/examples/thesis_4_4_4/README.md) contains the 1,024-action checkpoint, three training routes and full pedestrian walks, plus all 25 validation legs and four walking schedules. Run `python3 Code/robot_control/examples/thesis_4_4_4/records.py` from the repository root to verify Tables 4.9–4.11 offline. After shared setup, run each command in its own process. Only the first command learns. The other two load the supplied checkpoint independently.
 

@@ -8,7 +8,7 @@ For populated hospital training, [TrainingPaths](training_paths.py) writes one c
 
 [Repeat the short training example](../examples/ppo_1024/README.md#repeat-training-from-recorded-paths) to check a fresh policy against a recording. Live replay requires exact agreement. The offline walker returns recorded coordinates and allows 1 nm of rounding error when independently integrating the paths. The journal does not contain every physics state or the PPO rollout buffer. The formal training and scoring requirements still apply.
 
-For the [§4.4.4 replay](../examples/thesis_4_4_4/README.md), use `replay.py train` for both updates on the recorded training paths. Use `linked` and `independent` for the published checkpoint and validation panel. The diagnostic runner compares four linked rounds and 25 separate starts with the recorded outcomes and traces. Keep the formal evaluation gates in place for the full study.
+For the [§4.6.4 replay](../examples/thesis_4_4_4/README.md), use `replay.py train` for both updates on the recorded training paths. Use `linked` and `independent` for the published checkpoint and validation panel. The diagnostic runner compares four linked rounds and 25 separate starts with the recorded outcomes and traces. Keep the formal evaluation gates in place for the full study.
 
 ## Reading a run
 

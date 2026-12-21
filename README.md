@@ -2,17 +2,17 @@
 
 José Nuno Monsanto · Mestrado em Engenharia Informática · Universidade de Coimbra
 
-This repository contains the simulation scenes, robot controllers and tests for a study of grey-box navigation. The current TurtleBot 4 baseline adapts Meng’s PPO architecture. It combines up to five 10 Hz LiDAR scans in an 80 × 80 grid. Native simulated odometry supplies the position and heading for a 0.5 m lookahead. The policy sees only the grid and the robot-relative sub-goal. The planned study will add RGB-D and compare the learned controller with evolved trees that reuse the perception network.
+How far can we explain a robot’s motion by tracing which features an evolved tree tested, which branches it followed and why it chose one command over another? This repository provides the hospital simulation, controllers and tests for studying that question. The current TurtleBot 4 baseline adapts Meng’s PPO architecture. It combines up to five 10 Hz LiDAR scans in an 80 × 80 grid. Native simulated odometry supplies the position and heading for a 0.5 m lookahead. The policy sees only the grid and the robot-relative sub-goal. The planned study will add RGB-D and compare the learned controller with evolved trees that reuse the perception network.
 
-[Read the interim thesis (PDF, 70 pages)](Thesis.pdf) · 19 December 2026
+[Read the interim thesis (PDF, 86 pages)](Thesis.pdf) · 21 December 2026
 
-Section 4.4.3 covers scripted simulator checks. Section 4.4.4 reports the [recorded 1,024-action PPO experiment](Code/robot_control/examples/thesis_4_4_4/README.md), including repeated training and validation after reload. Section 4.4.5 compares two obstacles below the scan plane. This review draft precedes full training. The acknowledgements and appendix are unfinished.
+Section 4.6.3 covers scripted simulator checks. Section 4.6.4 reports the [recorded 1,024-action PPO experiment](Code/robot_control/examples/thesis_4_4_4/README.md), including repeated training and validation after reload. Section 4.6.5 compares two obstacles below the scan plane. This review draft precedes full training. Section 5.2 describes how the planned study will examine the rules behind individual choices and compare navigation performance on matched routes.
 
 ## Choose a workflow
 
 | Goal | Command after [shared setup](#shared-setup) | What happens |
 | --- | --- | --- |
-| [Reproduce thesis §4.4.4](#reproduce-thesis-444) | `records.py` or `replay.py` | Check the tables, repeat both training updates or validate the saved checkpoint |
+| [Reproduce thesis §4.6.4](#reproduce-thesis-464) | `records.py` or `replay.py` | Check the tables, repeat both training updates or validate the saved checkpoint |
 | [Train PPO for 1,024 actions](#train-ppo-for-1024-actions) | `run.py` | Two PPO updates, checkpoint save and reload, then one validation route with 34 moving pedestrians |
 | [Check the simulator without learning](#simulator-checks-without-learning) | `verify` or `verify-meng` | Inspect the scene, sensors and episode endings without updating weights or saving a policy |
 
@@ -27,7 +27,7 @@ cd "$HOME/Dissertação"
 
 ## Shared setup
 
-Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Code/Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](Code/robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. The repository includes the checkpoint for §4.4.4. All three workflows run without ROS 2.
+Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Code/Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](Code/robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. The repository includes the checkpoint for §4.6.4. All three workflows run without ROS 2.
 
 ```bash
 set -eo pipefail
@@ -44,7 +44,7 @@ echo "$work"
 
 Keep this shell open and choose a workflow below. GPU 0 runs the simulator. Change `--gpu 0` if needed. Repeat setup for a fresh output directory on subsequent runs.
 
-## Reproduce thesis §4.4.4
+## Reproduce thesis §4.6.4
 
 The [replay package](Code/robot_control/examples/thesis_4_4_4/README.md) contains the 1,024-action checkpoint, three training routes and full pedestrian walks, plus all 25 validation legs and four walking schedules. Run `python3 Code/robot_control/examples/thesis_4_4_4/records.py` from the repository root to verify Tables 4.9–4.11 offline. After shared setup, run each command in its own process. Only the first command learns. The other two load the supplied checkpoint independently.
 

@@ -1,4 +1,4 @@
-"""Replay the Section 4.4.4 checkpoint in one fresh Isaac process per procedure."""
+"""Replay the Section 4.6.4 checkpoint in one fresh Isaac process per procedure."""
 import argparse
 import json
 import math

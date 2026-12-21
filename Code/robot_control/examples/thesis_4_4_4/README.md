@@ -1,4 +1,6 @@
-# Reproduce the 1,024-action PPO experiment in §4.4.4
+# Reproduce the 1,024-action PPO experiment in §4.6.4
+
+The [21 December report](../../../Thesis.pdf#page=74) describes this experiment on printed pp. 56–60. The directory retains the original section number so that existing commands continue to work.
 
 The [data](data) directory contains the seed-10 training routes, pedestrian trajectories, checkpoint and validation records for the adapted Meng baseline. You can reconstruct the figures offline, train from the same initialisation, or drive the saved policy. The [separate worked example](../ppo_1024/README.md) generates a new case.
 

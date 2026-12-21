@@ -2,7 +2,7 @@
 
 ## Choose the interface
 
-- [Reproduce §4.4.4](examples/thesis_4_4_4/README.md) checks the recorded training walks and both PPO updates, then validates the saved checkpoint on 25 legs with four recorded crowds.
+- [Reproduce §4.6.4](examples/thesis_4_4_4/README.md) checks the recorded training walks and both PPO updates, then validates the saved checkpoint on 25 legs with four recorded crowds.
 - [1,024-action PPO example](examples/ppo_1024/README.md) trains, saves and reloads the adapted controller, then runs the reloaded policy on a separate route with 34 pedestrians.
 - [Repeat training on saved paths](examples/ppo_1024/README.md#repeat-training-from-recorded-paths) starts PPO from the seed and checks every action and both updates against the new recording.
 - [Simulator checks without learning](examples/ppo_1024/README.md#simulator-checks) exercise the hospital without updating the policy.

@@ -1,4 +1,4 @@
-"""Build the four figures in section 4.4.4 from the saved action and sensor records."""
+"""Build the four figures in section 4.6.4 from the saved action and sensor records."""
 import argparse
 import math
 from pathlib import Path
