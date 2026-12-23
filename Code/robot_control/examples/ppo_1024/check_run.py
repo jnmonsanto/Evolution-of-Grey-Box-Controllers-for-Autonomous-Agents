@@ -16,6 +16,8 @@ def verify(folder, pose_source):
     def read(name):
         return json.loads((folder / name).read_text())
 
+    # This offline check reads only files written by the example. It does not import Isaac or
+    # execute the policy.
     report = read("summary.json")
     require(report.get("pose_source") == pose_source, f"Expected {pose_source} guidance")
     require(report["formal"] is False and report["seed"] == 10 and report["actions"] == 1024,
@@ -26,6 +28,8 @@ def verify(folder, pose_source):
     updates = read("updates.json")
     require(report["updates"] == 2 and [u["actions"] for u in updates] == [512, 1024],
             "Incomplete PPO updates")
+    # Verify that both output layers and the shared representation changed during each optimiser
+    # phase.
     for update in updates:
         require(all(update["changed_parameters"][k] > 0
                     for k in ("features_extractor", "action_net", "value_net")),
@@ -47,6 +51,8 @@ def verify(folder, pose_source):
             episodes = [json.loads(line) for line in f]
         routes = read("training-routes.json")
         require(len(routes) == len(episodes) == paths["episodes"], "Training route count")
+        # Check episode order as well as coordinates. Matching totals alone cannot detect swapped
+        # routes.
         for i, (row, route) in enumerate(zip(episodes, routes), 1):
             require(row["episode"] == i and all(row[k] == route[k] for k in ("route", "route_seed", "crowd_seed"))
                     and len(row["crowd"]["paths"]) == len(row["continuations"]) == 34, "Training route mismatch")
@@ -59,11 +65,15 @@ def verify(folder, pose_source):
             and 0 < result["pedestrians_displaced"] <= 34, "Missing pedestrian motion")
     rows = [json.loads(line) for line in (folder / "validation.jsonl").read_text().splitlines()]
     require(1 <= len(rows) == result["actions"] <= 600, "Invalid validation length")
+    # Recompute the terminal classification from the saved poses and measurements using the same
+    # precedence as the environment.
     goal = case["route"][-1][:2]
     for step, row in enumerate(rows, 1):
         x, y, _, yaw = row["pose"]
         require(row["step"] == step and all(math.isfinite(v) for v in row["pose"] + row["guidance"]),
                 f"Invalid pose or step at {step}")
+        # Compare x, y and yaw only. Pose includes z at index two, whereas the guidance vector omits
+        # height.
         if pose_source == "ground-truth":
             require(row["guidance"] == [x, y, yaw], f"Guidance differs from chassis at {step}")
         require(len(row["action"]) == 2 and all(-1 <= v <= 1 for v in row["action"]),

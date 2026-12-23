@@ -28,11 +28,14 @@ def blocked(a, b, overlap, radius=ROUTE_RADIUS):
     mid = (a + b) / 2
     mid[2] += .23
     delta = abs(b - a) / 2
+    # Every point inside the disc has at least one coordinate within radius/√2. The two boxes cover
+    # those cases, enlarged by half the segment displacement on each axis.
     thin = radius / math.sqrt(2)
     return (overlap(mid, delta + [radius, thin, .215]) or
             overlap(mid, delta + [thin, radius, .215]))
 
 
+# Frozen tours get this read-only check. Only the sampler may call repair before sealing a tour.
 def clear(route, overlap):
     path = segments(route)
     return not any(blocked(a, b, overlap) for a, b in zip(path, path[1:]))
@@ -52,11 +55,14 @@ def repair(route, overlap):
         if attempt == 4:
             break
         dist = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+        # Group nearby obstructions into one detour and recompute the full path after each repair.
         lo = bad[0]
         hi = max(i for i in bad if dist[i] - dist[lo] < 1.) + 1
         ramp = np.maximum(dist[lo] - dist, dist - dist[hi])
         t = np.clip(1 - ramp / 1.35, 0., 1.)
         t = np.minimum(t, np.minimum(dist, dist[-1] - dist) / .7)
+        # A smoothstep tapers the offset to zero at both ends. Endpoint positions remain eligible
+        # for the same holdout check.
         weight = (t*t*(3 - 2*t))[:, None]
         if not weight.any():
             break
@@ -65,8 +71,12 @@ def repair(route, overlap):
         # Try both normals and nearby directions, checking the transition too.
         dx, dy = path[hi,:2] - path[lo,:2]
         normal = math.atan2(dy, dx) + math.pi/2
+        # Test near the obstruction first so blocked proposals usually fail after only a few
+        # queries.
         order = sorted(range(start, end), key=lambda i: abs(i - (lo+hi-1)/2))
         def detour():
+            # Try generous clearance before the required 32 cm envelope. Every accepted option still
+            # needs the full path check on the next pass.
             for margin in (.46, ROUTE_RADIUS):
                 for size in (.15, .25, .35, .45, .55, .65):
                     for angle in (0, 180, 30, -30, 150, 210, 60, -60, 120, 240, 90, -90):

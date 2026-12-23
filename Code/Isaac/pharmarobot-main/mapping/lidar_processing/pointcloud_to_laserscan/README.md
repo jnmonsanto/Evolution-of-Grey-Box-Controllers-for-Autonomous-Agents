@@ -1,6 +1,6 @@
 # ROS 2 pointcloud <-> laserscan converters
 
-**Scope.** This ROS converter projects point clouds onto a plane. The [TurtleBot 4 PPO baseline](../../../../../robot_control/drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using wheel encoders and a calibrated IMU.
+**Scope.** This ROS converter projects point clouds onto a plane. The [TurtleBot 4 PPO baseline](../../../../../robot_control/drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using the simulated robot’s `/turtlebot4/odom` messages. Isaac supplies the independent scoring pose.
 
 
 Reporisotry forked from https://github.com/ros-perception/pointcloud_to_laserscan

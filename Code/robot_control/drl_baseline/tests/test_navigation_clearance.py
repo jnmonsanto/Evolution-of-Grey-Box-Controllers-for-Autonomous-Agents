@@ -8,6 +8,7 @@ from drl_baseline.avoidance import Avoidance, associate, centres
 from drl_baseline.route_clearance import clear, repair
 
 
+# Use a point obstacle to make the swept-volume boundary testable without a USD scene.
 def obstacle(location):
     return lambda centre, half: np.all(abs(centre - location) <= half)
 
@@ -51,6 +52,8 @@ class RouteTests(unittest.TestCase):
         np.testing.assert_array_equal(repair(adjusted, q), adjusted)
 
 
+# These cases exercise only the optional scripted controller, including how its tracking behaves
+# when the robot itself rotates.
 class AvoidanceTests(unittest.TestCase):
     def test_partial_arc_wrap_and_wall(self):
         points = np.vstack([arc(2, 1, -.6, .35), arc(-2, -.5)])

@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drl_baseline.policy import MengFigure2Features
 from drl_baseline.evaluation_manifest import file_sha256
 
+# Detach and copy tensors before comparing them. A live reference would change with the model.
 def weights(model):
     return {k: v.detach().cpu().clone() for k, v in model.policy.named_parameters()}
 
@@ -42,6 +43,8 @@ def verify(folder):
     with np.load(folder / 'inputs.npz') as inputs:
         obs = {k: torch.as_tensor(x) for k, x in inputs.items()}
     assert set(obs) == {'goal', 'lidar'} and obs['lidar'].shape == (16, 1, 80, 80)
+    # Follow thesis Fig. 4.3 explicitly. A shared batch of 256 features feeds a two-mean actor and a
+    # one-value critic.
     features = p.extract_features(obs)
     assert features.shape == (16, 256)
     actor, critic = p.mlp_extractor(features)
@@ -58,6 +61,8 @@ def verify(folder):
         actions = mu + mu.new_tensor([.12, -.07])
         values, logp, entropy = p.evaluate_actions(obs, actions)
         torch.testing.assert_close(values, value)
+        # Standardise each component with the learned, state-independent deviation. Sum log
+        # densities for the two independent Gaussian coordinates.
         z = (actions - mu) / p.log_std.exp()
         manual = (-.5 * (z.square() + math.log(2 * math.pi)) - p.log_std).sum(1)
         torch.testing.assert_close(logp, manual)
@@ -72,6 +77,8 @@ def verify(folder):
               'actor': ('mlp_extractor.policy_net.', 'action_net.', 'log_std'),
               'critic': ('mlp_extractor.value_net.', 'value_net.')}
     report = {}
+    # A head must reach its own parameters and all shared feature groups, while leaving the other
+    # head unused. No optimiser step is taken.
     for kind, out in [('actor', mu), ('critic', value)]:
         grads = torch.autograd.grad(out.square().mean(), list(params.values()),
                                     retain_graph=kind == 'actor', allow_unused=True)
@@ -85,6 +92,7 @@ def verify(folder):
         report[kind] = dict(gradient_norm=norms, outputs=out.detach().tolist())
     for name, par in params.items():
         state = p.optimizer.state[par]
+        # Two rollouts × ten epochs × four minibatches give 80 Adam steps for each parameter tensor.
         assert int(state['step'].item()) == 80
         assert torch.isfinite(state['exp_avg']).all() and torch.isfinite(state['exp_avg_sq']).all()
         assert expected['tensors'][name]['changed'] > 0

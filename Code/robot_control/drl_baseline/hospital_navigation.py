@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+# Thesis §4.6.1. A pedestrian is a moving collision shape. This module owns route geometry and
+# walking state, while IsaacEpisode owns time, sensing and reward.
 CROWD_ROOT = "/MengPedestrians"
 CROWD_RADIUS = 0.25
 CROWD_HEIGHT = 1.7
@@ -19,6 +21,8 @@ def crowd_settings(path, scene):
     import yaml
 
     config = yaml.safe_load(path.read_text())["isaacsim.replicator.agent"]
+    # Use the same hospital and walkable areas as the interactive configuration. The headless run
+    # implements motion itself.
     configured = (path.parent / config["environment"]["base_stage_asset_path"]).resolve()
     if configured != Path(scene).resolve():
         raise ValueError(f"Crowd YAML selects {configured}, expected {scene}")
@@ -32,12 +36,14 @@ def space_waypoints(points, maximum_gap=2.0):
     """Keep corners and insert intermediate targets along longer segments."""
     waypoints = [points[0]]
     for start, end in zip(points[:-1], points[1:]):
+        # Subdivide each straight edge independently so every original bend survives.
         segments = max(1, math.ceil(np.linalg.norm(end - start) / maximum_gap))
         waypoints.extend(start + (end - start) * (i / segments) for i in range(1, segments + 1))
     return np.array(waypoints)
 
 
 def path_length(points):
+    # Sampling measures full 3-D path length. Guidance later projects onto the horizontal plane.
     return float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
 
 
@@ -48,6 +54,8 @@ def endpoint_conflict(start, end, pairs, radius=HELD_OUT_RADIUS_M, *, include_re
     revisit an evaluation start/goal pair by swapping its ends.
     """
     start, end = np.asarray(start, dtype=float)[:2], np.asarray(end, dtype=float)[:2]
+    # Both ends must match the same held-out leg. A shared corridor or a single shared endpoint is
+    # allowed.
     for first, last in pairs:
         first, last = np.asarray(first, dtype=float)[:2], np.asarray(last, dtype=float)[:2]
         if np.linalg.norm(first - start) < radius and np.linalg.norm(last - end) < radius:
@@ -70,11 +78,14 @@ def corridor_overlap(route, references, radius=HELD_OUT_RADIUS_M, spacing=0.25):
         if length == 0:
             continue
         count = math.ceil(length / spacing)
+        # Use midpoint samples weighted by the arc length they represent. Dense waypoint spacing
+        # should not make a short stretch dominate the estimate.
         samples.extend(start + (end - start) * ((i + 0.5) / count) for i in range(count))
         weights.extend([length / count] * count)
     if not samples:
         return 0.0
     samples = np.array(samples)
+    # Mark the union of nearby corridors so overlapping references cannot count a sample twice.
     near = np.zeros(len(samples), dtype=bool)
     for reference in references:
         reference = np.asarray(reference, dtype=float)[:, :2]
@@ -92,6 +103,8 @@ class HospitalNavigation:
         self.static_overlap = static_overlap
         import omni.anim.navigation.core as nav
 
+        # Bake once per process. A seed fixes a sampling stream on this mesh, so we also keep the
+        # resulting coordinates for exact replay.
         self.interface = nav.acquire_interface()
         if not self.interface.start_navmesh_baking_and_wait():
             raise RuntimeError("Hospital NavMesh bake failed")
@@ -106,12 +119,14 @@ class HospitalNavigation:
         self.pedestrian = nav.NavAgentDesc(radius=CROWD_RADIUS, height=height, collision_gap=0.0)
 
     def _probabilities(self, areas):
+        # The API expects a weight for every baked area in index order, including disabled areas.
         indices = {self.interface.find_area(name) for name in areas}
         if not indices or -1 in indices:
             raise RuntimeError(f"Unknown hospital NavMesh areas: {areas}")
         return [float(i in indices) for i in range(self.mesh.get_area_count())]
 
     def seed(self, stream, seed):
+        # Separate stream names keep pedestrian resampling from consuming the robot's next draw.
         self.interface.set_random_seed(stream, int(seed) % (2**31 - 1))
 
     def point(self, stream, agent, probabilities):
@@ -133,6 +148,8 @@ class HospitalNavigation:
         held_out holds (start, end) endpoint pairs. The legacy startup split keeps
         its original same-direction rule with include_reverse=False.
         """
+        # The previous target anchors a linked leg. During training both endpoints are sampled
+        # afresh.
         fixed_start = start
         for _ in range(500):
             start = (self.point(stream, self.robot, self.walk_probabilities)
@@ -144,6 +161,8 @@ class HospitalNavigation:
                 continue
             if not ((fixed_start is not None or endpoint_valid(start)) and endpoint_valid(end)):
                 continue
+            # Require a connected NavMesh path, screen its swept footprint, then check length again
+            # because a detour can lengthen the path.
             points = self.path(start, end, self.robot)
             if points is not None and ROUTE_MIN_M <= path_length(points) <= ROUTE_MAX_M:
                 from .route_clearance import repair
@@ -166,11 +185,14 @@ class Pedestrians:
             name = f"{CROWD_ROOT}/person_{index:02d}"
             body = UsdGeom.Capsule.Define(stage, name)
             body.CreateRadiusAttr(CROWD_RADIUS)
+            # USD specifies the cylindrical part only. Adding the two hemispheres yields 1.7 m from
+            # feet to crown.
             body.CreateHeightAttr(CROWD_HEIGHT - 2 * CROWD_RADIUS)
             body.CreateAxisAttr("Z")
             usd_body = body.GetPrim()
             UsdPhysics.RigidBodyAPI.Apply(usd_body).CreateKinematicEnabledAttr(True)
             UsdPhysics.CollisionAPI.Apply(usd_body)
+            # Park the shapes below the floor until the first reset assigns valid positions.
             body.AddTranslateOp().Set(Gf.Vec3d(0, 0, -10 - index * 2))
             self.names.append(name)
 
@@ -178,6 +200,8 @@ class Pedestrians:
         if not self.names:
             return
         self.rigid_bodies = simulation_view.create_rigid_body_view(f"{CROWD_ROOT}/person_*")
+        # The physics view can enumerate prims differently. Map each stable pedestrian name to its
+        # actual row before submitting transforms.
         order = {str(path): index for index, path in enumerate(self.rigid_bodies.prim_paths)}
         if set(order) != set(self.names):
             raise RuntimeError("PhysX did not instantiate every configured pedestrian")
@@ -189,7 +213,11 @@ class Pedestrians:
         if not self.names:
             return
         self.targets[self.indices, :3] = self.positions
+        # Stored paths track feet. PhysX expects the capsule centre and a quaternion with the scalar
+        # last.
         self.targets[:, 2] += CROWD_HEIGHT / 2
+        # Teleport only at reset. Subsequent kinematic targets let PhysX resolve motion during the
+        # next tick.
         if reset:
             self.rigid_bodies.set_transforms(self.targets, self.indices)
         self.rigid_bodies.set_kinematic_targets(self.targets, self.indices)
@@ -207,12 +235,16 @@ class Pedestrians:
         self.frozen_routes = None
         nav = self.navigation
         nav.seed("crowd", seed)
+        # A person keeps the same speed across path renewals. Two walkers can cross because these
+        # trajectories have no social-force response.
         self.speeds = np.random.default_rng(seed).uniform(0.65, 1.25, len(self.names))
         self.paths = []
         self.waypoints = [0] * len(self.names)
         for i in range(len(self.names)):
             for _ in range(300):
                 start = nav.point("crowd", nav.pedestrian, nav.spawn_probabilities)
+                # At spawn keep a metre from the robot and 60 cm between centres. These limits apply
+                # only at initialisation.
                 if (np.linalg.norm(start[:2] - robot_start[:2]) >= 1.0
                         and np.all(np.linalg.norm(self.positions[:i, :2] - start[:2], axis=1) >= 0.6)):
                     path = self._path(start)
@@ -233,6 +265,8 @@ class Pedestrians:
 
     def restore(self, state, continuation_seed, continuations=None):
         """Restore a frozen crowd state and reseed its future route choices."""
+        # First restore the walkers' cursors. The seed can supply future choices only when no
+        # explicit continuation list was loaded.
         self.load_paths(state, continuations)
         self.navigation.seed("crowd", continuation_seed)
         self._write_transforms(reset=True)
@@ -250,6 +284,8 @@ class Pedestrians:
         self.waypoints = [int(index) for index in state["waypoints"]]
         if continuations is not None and len(continuations) != len(positions):
             raise ValueError("Missing or extra pedestrian continuation lists")
+        # An empty frozen list is intentional. Exhaustion must fail instead of silently generating a
+        # different trajectory.
         self.frozen_routes = None if continuations is None else [iter(paths) for paths in continuations]
 
     def plan_continuations(self, state, seed, seconds):
@@ -260,8 +296,12 @@ class Pedestrians:
             state["positions"], state["speeds"], state["paths"], state["waypoints"]
         ):
             path = np.asarray(initial)
+            # Subtract the untravelled part of the current path from the distance needed for the
+            # entire round.
             remaining = speed * seconds - path_length(np.vstack((position, path[waypoint:])))
             choices = []
+            # Include a further path at exact equality because advance() renews a path on reaching
+            # its final waypoint.
             while remaining >= 0:
                 start = path[-1]
                 next_path = self._path(start)
@@ -277,6 +317,8 @@ class Pedestrians:
 
     def start_route_capture(self, *, ticks=False):
         """Record every new path plus the XYZ coordinates for the current action."""
+        # Training stores per-tick positions as well as future path choices. Some geometric probes
+        # need only the path choices.
         self.capture_ticks = [] if ticks else None
         self.route_capture = [[] for _ in self.paths]
 
@@ -294,6 +336,8 @@ class Pedestrians:
         """Advance the exact walking state for one physics tick."""
         for i, position in enumerate(self.positions):
             remaining = self.speeds[i] * dt
+            # Spend this tick's distance across as many corners as necessary. Discarding the
+            # remainder would slow walkers near vertices.
             while remaining > 1e-8:
                 target = self.paths[i][self.waypoints[i]]
                 delta = target - position
@@ -305,6 +349,8 @@ class Pedestrians:
                 remaining -= distance
                 self.waypoints[i] += 1
                 if self.waypoints[i] == len(self.paths[i]):
+                    # Online walking requests a new route and can backtrack. A frozen comparison
+                    # consumes the exact next recorded polyline.
                     if getattr(self, "frozen_routes", None) is None:
                         path = self._path(position)
                         self.paths[i] = self.paths[i][::-1] if path is None else path
@@ -317,4 +363,6 @@ class Pedestrians:
                         self.route_capture[i].append(self.paths[i].tolist())
                     self.waypoints[i] = 1
         if getattr(self, "capture_ticks", None) is not None:
+            # One contiguous frame per physics tick, ordered by pedestrian, then x, y, z.
+            # TrainingPaths groups six frames into one action.
             self.capture_ticks.append(self.positions.astype("<f8", copy=False).tobytes())

@@ -17,6 +17,8 @@ def crowd_probe(backend, manifest, seconds):
                             spec["crowd_continuation_seed"], manifest["targets"][0]["route"],
                             spec.get("continuations"))
         pedestrians.start_route_capture()
+        # Keep per-second snapshots and path identities for this long crowd probe. TrainingPaths
+        # separately records every tick of an actual PPO run.
         states, paths = [], []
         for _ in range(seconds):
             for _ in range(60):
@@ -33,7 +35,10 @@ def freeze_walks(backend, manifest, output):
     """Seal the authoritative tour with exact pedestrian continuations."""
     from .evaluation_manifest import PROTOCOL, seal, write
 
+    # Budget for the latest possible arrival on every leg, independent of how far the controller got
+    # in an earlier run.
     duration = PROTOCOL["targets_per_round"] * PROTOCOL["target_deadline_actions"] * PROTOCOL["action_period_s"]
+    # Keep a link to the original starts. Adding exact walks creates a new scenario checksum.
     manifest["initial_state_manifest_sha256"] = manifest["sha256"]
     for spec in manifest["rounds"]:
         spec["continuations"] = backend.pedestrians.plan_continuations(
@@ -50,6 +55,8 @@ def course_probe(backend, routes, repeats, conservative=False, witness_dir=None)
     from .sequential import route_follow_policy
 
     results = []
+    # These numbered routes belong to the geometry diagnostic. They do not select a subset of a
+    # formal policy score.
     cases = ((1, 0.54), (1, 0.66), (22, 0.54)) if conservative else ((1, 0.44), (22, 0.54))
     if witness_dir is not None:
         cases = [(int(path.stem.split("-")[-1]), None) for path in sorted(witness_dir.glob("witness-*.json"))]
@@ -63,6 +70,8 @@ def course_probe(backend, routes, repeats, conservative=False, witness_dir=None)
                 radius=radius, height=nav.mesh.get_agent_min_height(), collision_gap=0.0))
         else:
             candidate = np.asarray(json.loads((witness_dir / f"witness-{route_id:02}.json").read_text()))
+            # A saved detour is comparable only if its endpoints still represent the original
+            # problem.
             if not np.allclose(candidate[[0, -1]], original[[0, -1]], atol=1e-4):
                 raise ValueError(f"Witness {route_id} changed an audit endpoint")
         if candidate is None:
@@ -127,6 +136,8 @@ def main():
         from .isaac_episode import IsaacEpisode
         from .usd_assets import fingerprint
 
+        # Resolve dependencies in Kit before accepting precomputed paths. An unchanged top-level USD
+        # can refer to changed shapes.
         lock = fingerprint(args.scene)
         if lock != json.loads(args.asset_lock.read_text()):
             raise ValueError("Current USD dependencies differ from the asset lock")

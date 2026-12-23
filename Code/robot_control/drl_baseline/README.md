@@ -1,6 +1,10 @@
 # TurtleBot 4 DRL baseline
 
+[Train and validate with /turtlebot4/odom](../examples/ros_odom_1024/README.md) · [Check the original thesis replay](../examples/thesis_4_4_4/README.md)
+
 [Train PPO for 1,024 actions and reload the checkpoint](../examples/ppo_1024/README.md#run-the-experiment) · [Check the simulator without learning](../examples/ppo_1024/README.md#simulator-checks)
+
+[Read the implementation step by step](WALKTHROUGH.md) alongside Meng §§3–4 and [thesis §§4.5–4.6](../../Thesis.pdf#page=66). The walkthrough explains the two LiDAR branches, the goal coordinates, one recorded reward and how PPO updates its parameters.
 
 After [setup](../examples/ppo_1024/README.md#set-up), `run.py` updates PPO after each of two 512-action rollouts within one training run. The `verify` and `verify-meng` commands only exercise the simulator. The [full protocol](#full-meng-based-hospital-run) has a separate training budget and evaluation inputs.
 
@@ -8,7 +12,7 @@ For populated hospital training, [TrainingPaths](training_paths.py) writes one c
 
 [Repeat the short training example](../examples/ppo_1024/README.md#repeat-training-from-recorded-paths) to check a fresh policy against a recording. Live replay requires exact agreement. The offline walker returns recorded coordinates and allows 1 nm of rounding error when independently integrating the paths. The journal does not contain every physics state or the PPO rollout buffer. The formal training and scoring requirements still apply.
 
-For the [§4.6.4 replay](../examples/thesis_4_4_4/README.md), use `replay.py train` for both updates on the recorded training paths. Use `linked` and `independent` for the published checkpoint and validation panel. The diagnostic runner compares four linked rounds and 25 separate starts with the recorded outcomes and traces. Keep the formal evaluation gates in place for the full study.
+For the [archived 21 December replay](../examples/thesis_4_4_4/README.md), use `replay.py train` for both updates on the recorded training paths. Use `linked` and `independent` for the published checkpoint and validation panel. The diagnostic runner compares four linked rounds and 25 separate starts with the recorded outcomes and traces. Keep the formal evaluation gates in place for the full study.
 
 ## Reading a run
 
@@ -21,6 +25,7 @@ The following fields come from the episode information. Training and evaluation 
 | Record | Interpretation |
 |---|---|
 | `guidance_xyyaw`, `pose` | Compare horizontal position and wrapped heading separately. In wheel–IMU mode, `fusion` reports the last tick, so a per-tick displacement audit requires the instrumented replay. |
+| `ros_odom`, `reward_sub_goal` | In ROS mode, compare the raw topic sample, absolute physics tick and stamp with the route-frame guidance. The scoring target follows a separate true-pose projection. |
 | `clearance_m` | Minimum horizontal distance from the robot centre to a raw hit, before the observation’s near-range filter. A hit at or inside 0.30 m ends the attempt. |
 | `collision`, `contact`, `contact_body` | `collision` combines the clearance rule and physical contact. The contact filter accepts impacts with absolute vertical normal component below 0.65. Both flags can be set on one step. Count that ending once as contact. A collision with no contact is a clearance-only ending. Both use the −20 obstacle component. |
 | `is_success`, `timeout` | Report arrival and deadline separately. A linked round can leave later targets unattempted. |
@@ -39,9 +44,13 @@ The target 2 study added a precaution for approaching lateral crossings. A slowe
 
 Leave the flag off for ordinary scripted qualification. Learned PPO actions, rewards and observations remain unchanged. The two policy inputs are still the five-scan raster and relative sub-goal. Training and final evaluation reject the steering flag. Use the same screened routes when comparing outcomes.
 
-## Following waypoints with native simulated odometry
+## Following waypoints with ROS 2 odometry
 
-Native simulated odometry (`--pose-source ground-truth`, the default) reads chassis position and heading directly from Isaac. Waypoints share the simulator frame. The policy sees only the relative sub-goal up to 0.5 m ahead and the 80 × 80 grid of up to five 10 Hz LiDAR scans. The interactive ROS 2 graph publishes chassis motion on `/turtlebot4/odom`. Headless PPO does not subscribe. On hardware, use the Create 3 estimate from `/odom` after aligning the route to the odometry frame. Check drift separately.
+Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of up to five 10 Hz LiDAR scans. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
+
+The archived direct-pose replay and single-route example keep their direct-pose defaults. Use `--pose-source ground-truth` to reproduce that guidance in the main CLI. Wheel and wheel–IMU guidance are separate experiments. Match the guidance source, package and environment across training, scripted qualification and validation.
+
+[The subscriber](ros_odometry.py) checks the frame pair, simulation timestamp and publisher count. Keep the ROS domain isolated. Use the [bundled Jazzy setup](../examples/ros_odom_1024/README.md#prepare-the-ros-environment) before `train --meng`, `evaluate --meng` or `evaluate-sequential --meng`. The latter selects the same source with and without a checkpoint. To test ROS in the standalone `verify` and `verify-meng` checks, pass `--pose-source ros-odom` explicitly. The static fixture, standalone checks and scene preparation retain their original direct default.
 
 ## Optional wheel–IMU experiment
 
@@ -53,27 +62,27 @@ Select `--pose-source wheel-imu` to activate this [episode backend](isaac_episod
 
 The 60 Hz estimator runs six times per 10 Hz LiDAR scan. Each step reports the last tick’s wheel travel, encoder weight, fused travel, turn, heading correction, gyro rate, compensated acceleration and bias estimate in `info["fusion"]`. The cumulative `imu_ticks` counts all intervals since reset.
 
-For Meng routes, [route progress](route_progress.py) uses the [protocol’s](evaluation_manifest.py) **0.5 m** lookahead along the polyline, capped at the final goal. The projection search window remains 2 m. The estimate persists across target changes. Neither target arrival nor a turn reanchors the estimate. The 0.30 m clearance threshold and true final-goal tolerance are unchanged. Use native guidance for the planned RGB-D and GP comparisons.
+For Meng routes, [route progress](route_progress.py) uses the [protocol’s](evaluation_manifest.py) **0.5 m** lookahead along the polyline, capped at the final goal. The projection search window remains 2 m. The estimate persists across target changes. Neither target arrival nor a turn reanchors the estimate. The 0.30 m clearance threshold and true final-goal tolerance are unchanged. Use `ros-odom` for the planned RGB-D and GP comparisons.
 
-Run `verify --test-room` with a fresh portable root for each mode. Native guidance reports `fusion: null`, identical forward distances and no filter turn probes. Add `--pose-source wheel-imu` to check six IMU ticks per action and the two 0.4 s turns (error below 0.01 rad). Use this explicit option with `--avoid-pedestrians`, which requires estimated odometry.
+Run `verify --test-room` with a fresh portable root for each mode. Direct guidance reports `fusion: null`, identical forward distances and no filter turn probes. Add `--pose-source wheel-imu` to check six IMU ticks per action and the two 0.4 s turns (error below 0.01 rad). Use this explicit option with `--avoid-pedestrians`, which requires estimated odometry.
 
 ## Choosing a pose source
 
-Use `--pose-source wheel-imu` only for a separate drift experiment. The main CLI also accepts `fused` as its alias and `wheel` for encoders alone. Match pose source and package when qualifying replay. Never reuse a wheel–IMU receipt for native guidance.
+Use `--pose-source wheel-imu` only for a separate drift experiment. The main CLI also accepts `fused` as its alias and `wheel` for encoders alone. Match pose source and package when qualifying replay. ROS guidance needs its own matching receipt. A wheel–IMU or direct-pose receipt is incompatible.
 
-Use the same pose source for both replay processes and checkpoint evaluation. Check the compatibility record before using a receipt. The thesis’s 1,024-action checkpoint uses native guidance. The earlier drift graphs describe the optional wheel–IMU experiment.
+Use the same pose source for both replay processes and checkpoint evaluation. Check the compatibility record before using a receipt. The [§4.6.4 procedure](../examples/ros_odom_1024/README.md) uses ROS in both training and validation. The archived 21 December package uses direct guidance.
 
 With ROS 2 running, use `python3 -m drl_baseline.probe_ros --odom /turtlebot4/odom --odom-frame turtlebot4_odom --base-frame turtlebot4_base_link --goal-odom 2 1` from Code/robot_control. Substitute the actual topic and frame IDs on hardware. The example uses a target at (2 m, 1 m) in the odometry frame. It prints the latest normalized relative goal and never publishes motion. The existing Isaac ROS odometry topic comes from simulator state. The physical Create 3 fuses multiple sensors. Only the optional simulator filter uses wheel encoders and IMU, with provisional weights.
 
 ## Current observation and planned RGB-D experiment
 
-The adapted Meng PPO policy for TurtleBot 4 has exactly two inputs. PhysX ray casts from the simulated sensor mount supply up to five distinct scans over 0.5 s for an 80 × 80 LiDAR raster. The baseline derives the target from the simulated chassis pose. It divides each coordinate by 5 m and clips it to [−1, 1]. The network receives neither absolute pose nor a direct odometry, RGB or depth stream. Interactive ROS 2 topics are separate.
+The adapted Meng PPO policy for TurtleBot 4 has exactly two inputs. PhysX ray casts from the simulated sensor mount supply up to five distinct scans over 0.5 s for an 80 × 80 LiDAR raster. The baseline derives the target from the aligned topic pose. It divides each coordinate by 5 m and clips it to [−1, 1]. The network receives neither absolute pose nor a direct odometry, RGB or depth stream. The simulator still supplies the scan through PhysX and the wheel commands through the articulation API.
 
 Evaluate the LiDAR-only reference with its relative sub-goal first. Before evolving trees, add RGB-D in a separate PPO experiment on matched routes with the same sub-goal calculation and reward. Test whether RGB-D improves detection and navigation around small obstacles, glass and reflections identified in the Meng review. Improvement remains a hypothesis. Retain the original LiDAR features and relative sub-goal for the primary PPO versus GP comparison.
 
 ## 3 December 2026 — Audit follow-through
 
-See the hardening completion record for 47 passing non-training tests at that revision. See the current repeatability checks for the 78 tests, five simulator checks and panel A receipt.
+See the hardening completion record for 47 passing non-training tests at that revision. See the 18 December repeatability checks for the 78 tests, five simulator checks and panel A receipt.
 
 [Robot control](../README.md) · Experiment plan · Current TODO
 
@@ -121,8 +130,20 @@ The room fixture uses the same TurtleBot and a floor and wall for physical conta
 - The static fixture resets to the authored TurtleBot pose and a seeded goal offset. The Meng mode uses a seeded NavMesh start and a sequence of local path sub-goals. Both restore wheel state and settle for 30 physics ticks.
 - Each action holds a bounded velocity target for six 60 Hz physics ticks. Goal, side contact, or clearance at or below 0.3 m terminate an episode. Clearance uses the nearest non-robot PhysX return in the latest sweep, retained between scans, including hits inside the profile's minimum range. The Meng deadline terminates the task and records `timeout=true`. The legacy static fixture still truncates at its step budget. Ending applies zero wheel targets.
 - Both fixtures use a full 360° sweep from the authored mount at 10 Hz, with 360 rays at 1° and bounds of 0.2–12 m. This models the A1M8’s rated maximum. Each action ends with a new scan after six physics ticks at 60 Hz. Check sustained timing and coverage on hardware. PhysX samples collision geometry instantaneously and omits RTX material effects and spinning-scan distortion.
-- Heading reward uses the latest scan and the paper's deterministic 60-heading grid. Following Meng's prose, it selects the nearest eligible return in each group of six original beams. Missing returns preserve their beam indices, and a final partial group is included. Eligibility uses valid LiDAR returns within 5 m in the forward half-plane.
+- Heading reward uses the latest scan and the deterministic 60-heading grid in Meng Eq. 8. Following Meng's prose, it selects the nearest eligible return in each group of six original beams. Missing returns preserve their beam indices, and a final partial group is included. Eligibility uses valid LiDAR returns strictly below 5 m from the base centre in the forward half-plane. The [reward walkthrough](WALKTHROUGH.md#5-why-an-action-earned-its-reward) explains how the implementation resolves differences between the equations and Algorithm 1.
 - Fixture training retains the older compact encoder for checkpoint compatibility. The Meng mode selects the parallel encoder and PPO heads documented below.
+
+### Run the whole software suite
+
+After [shared setup](../../README.md#shared-setup), run these checks from the repository root. They use the configured Python packages without starting the simulator. The last check reads the saved RTX attributes directly. It is a standalone test function outside the unittest classes.
+
+```bash
+tests=Code/robot_control/drl_baseline/tests
+"$isaac_python" -m unittest discover -s "$tests" -v
+PYTHONPATH="$tests:$PYTHONPATH" "$isaac_python" -c 'from test_isaac_episode import test_authored_rtx_scan_rates; test_authored_rtx_scan_rates()'
+```
+
+[The numerical examples](tests/test_thesis_contract.py) check the partial raster, projection, wheel commands, contact filter, reward thresholds and a scalar reference for the heading search. Use [the ROS measurement guide](../examples/ros_odom_1024/README.md#repeat-and-inspect) for Tables 4.9–4.11. The [direct-pose reader](../examples/thesis_4_4_4/README.md) checks the archived tables. Those checks answer different questions from running the scene in Isaac.
 
 ### Run the LiDAR, clearance and heading regressions
 
@@ -135,7 +156,7 @@ PYTHONPATH="$PWD/Code/robot_control" python3 -m unittest discover \
   -s Code/robot_control/drl_baseline/tests -p test_isaac_episode.py -v
 ```
 
-The current verification record covers sensor geometry, terminal conditions and paired validation on panel A. The 1,024-action run checks two PPO updates and final reload. Formal comparisons require a compatible receipt for the exact validation condition. The experiment plan distinguishes these checks from the full training budget.
+The 18 December verification record covers sensor geometry, terminal conditions and paired validation on panel A. The 1,024-action run checks two PPO updates and final reload. Formal comparisons require a compatible receipt for the exact validation condition. The experiment plan distinguishes these checks from the full training budget.
 
 ## Meng reproduction experiment setup
 
@@ -151,20 +172,19 @@ writer. See [Meng et al., §§3–4, Figures 2 and 6, and Tables 1 and 5](https:
 |---|---|
 | Crowd | 34 moving obstacles in `Walkable`. Reset initial positions and destinations from an independent crowd RNG. |
 | Independent training seeds | `10`, `3407`, `1337`, `2023`, one fresh policy per seed. |
-| Episodes | Seeded 3–12 m NavMesh routes with PhysX-clear endpoints and monotonic progress with a 0.5 m lookahead, clamped to the final target. The 0.3 m tolerance applies to the final target. Exclude formal endpoint pairs within 0.5 m in either direction. |
+| Episodes | Seeded 3–12 m NavMesh routes with PhysX-clear endpoints and monotonic progress with a 0.5 m lookahead, clamped to the final target. The 0.3 m tolerance applies to the final target. Exclude pairs when both corresponding endpoints are strictly less than 0.5 m apart in either direction. |
 | Action and ending | 0–0.5 m/s, yaw ±2 rad/s, 0.1 simulated seconds per action. Allow 600 actions per target. Collision takes priority over arrival and arrival over timeout. Terminate on goal, collision or deadline. On a deadline, apply the −20 goal component, record `timeout=true` and suppress SB3 time-limit bootstrapping. Meng leaves the exact cadence and limit unspecified. |
 | LiDAR | Keep Meng’s ranked 80×80 raster and half-second window. Five scans at 10 Hz span 0.4 s. This matches the frame count in Meng Table 6. The paper does not specify the rate for that condition. The full-circle A1M8 model replaces the initial forward-facing Hokuyo approximation. |
 | Network | Conv32→Conv64→EMA→4×4 pooling gives 1,024 features. Conv32→two residual MBConv blocks→one CBAM→4×4 pooling→FC256 gives 256. Goal FC64→FC64 gives 64. Project all 1,344 to 256 shared features, then use an actor hidden width of 256 and critic hidden width of 128. Use SB3 Gaussian PPO and recorded local choices for pooling and stride. GroupNorm and a deterministic feature path keep rollout and optimization likelihoods consistent at fixed weights. |
 | PPO and rewards | Preserve the four reward terms. Use Table 1's 512,000 steps per seed, rollout 512, batch 128, ten epochs, discount 0.99, entropy 0, value coefficient 0.5 and LR 0.001. Use GAE λ = 0.95 and clipping 0.2. Use 0.0003 beginning with the PPO update at 256,000 actions. The milestone is an Isaac choice. |
-| Evaluation | Use four rounds of 25 ordered targets and pair each round across policies. Panel A has two matching scripted server runs. The legacy independent-route runner remains a diagnostic. |
+| Evaluation | Use four rounds of 25 ordered targets and pair each round across policies. Two scripted runs on an earlier package matched on panel A. The legacy independent-route runner remains a diagnostic. |
 
-Run populated verification before training. From the repository root, using
-the prepared Isaac Python environment and a fresh Kit directory:
+Run populated verification before training. From the repository root, use the [ROS environment](../examples/ros_odom_1024/README.md#prepare-the-ros-environment) and a fresh Kit directory.
 
 ```bash
 export PYTHONPATH="$PWD/Code/robot_control${PYTHONPATH:+:$PYTHONPATH}"
 isaac_python=${ISAAC_PYTHON:-/opt/isaac-sim/6.0.1/python.sh}
-"$isaac_python" -m drl_baseline.train verify-meng \
+"$isaac_python" -m drl_baseline.train verify-meng --pose-source ros-odom \
   --gpu 0 --portable-root "$(mktemp -d)"
 ```
 
@@ -202,11 +222,15 @@ nvidia-smi
   --portable-root "$run_dir/kit-verify" 2>&1 | tee "$run_dir/verify.log"
 ```
 
-### 2. Audit the scenarios
+### 2. Check the populated hospital
 
-Continue after the verifier prints a successful reset, forward motion, full
-scan history and both ending checks. Check the manifest's routes in Isaac with
-the direct-goal controller before spending the full training budget.
+The preceding command checks the static hospital. Prepare the [ROS environment](../examples/ros_odom_1024/README.md#prepare-the-ros-environment) with `work="$run_dir"` in this shell. Now check the moving pedestrians, scan returns, repeatable reset and diagnostic routes. This only tests the simulator. The formal tour needs the separate checks in step 3.
+
+```bash
+"$isaac_python" -m drl_baseline.train verify-meng --pose-source ros-odom --gpu 0 --portable-root "$run_dir/kit-populated"
+```
+
+The following optional `audit` command uses the older direct-goal controller and `hospital_scenarios.json`. Its result cannot qualify a frozen sequential tour.
 
 ```bash
 "$isaac_python" -m drl_baseline.train audit \
@@ -228,7 +252,7 @@ formal endpoint splits exclude corresponding training starts and goals.
 One round reset applies 30 static-crowd settling ticks and initializes scan
 history. Success advances at the actual robot pose with the same crowd,
 clock and LiDAR history. Collision, clearance or timeout ends that round.
-The journal records invalidated attempts before replay. A completed run
+Only an explicit `InfrastructureFault` permits up to two retries of the same round. The live backend currently propagates ordinary errors and stops. The retry path is tested with a simulated fault. A completed run
 reports coverage over 100 scheduled targets, failures over attempted
 targets and arithmetic means of time, planar distance and speed over
 successful segments. Contact and clearance are independent flags.
@@ -237,10 +261,12 @@ Report contact, clearance-only stops and timeouts as distinct endings. A contact
 
 ### 4. Train and evaluate
 
-Start from a clean Git revision for formal scoring. The formal Meng command requires 512,000 actions per seed. The 51,200-action periodic saves occur during rollout collection, before the corresponding update. Use the final post-update model and its training record for formal evaluation. A short demonstration checkpoint cannot be used for formal inference. Keep its sample route separate from the held-out comparison. See [training](train.py) and [checkpoint verification](provenance.py).
+The populated training and validation commands now default to `--pose-source ros-odom`. Keep that source for both scripted replay processes and checkpoint evaluation. The formal training CLI requires a clean Git revision. For formal scoring, record the evaluator revision and verify the receipt against that exact package. The formal Meng command requires 512,000 actions per seed. The 51,200-action periodic saves occur during rollout collection, before the corresponding update. Use the final post-update model and its training record for formal evaluation. A short demonstration checkpoint cannot be used for formal inference. Keep its sample route separate from the held-out comparison. See [training](train.py) and [checkpoint verification](provenance.py).
 
 The CLI records effective production parameters and requires a linked
 checkpoint record at formal inference. Existing v1 receipts are preserved
 as engineering evidence. Same-hospital tours must match an excluded training
 geometry; test access needs `--final-test`. Use `aggregate-seeds` to combine
-four policy summaries. Panel A has a matching scripted receipt. Verify compatibility again for every changed condition.
+four policy summaries. The historical panel A receipt applies to the package that produced it. Source comments change the package hashes too. Obtain a fresh pair of matching scripted runs for each changed package and condition.
+
+Before formal use, compare the training and evaluation pose sources, the recorded architecture, GAE λ, clip range and snapshot schedule with Fig. 4.3, Table 4.5 and the [training protocol](WALKTHROUGH.md#6-what-ppo-learns-and-what-gets-saved). Also compare the action journal with the row count and SHA-256 stored in `checkpoint-record.json`. The current verifier checks the recorded action metadata without reopening that file. A compatible replay receipt checks the evaluator against the scripted runs. It does not establish that the policy trained with the same guidance.

@@ -9,6 +9,7 @@ from records import read, report, routes, training_steps
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, required=True, help="New folder for PDFs and TeX")
 out = parser.parse_args().output.resolve()
+# Validate the recorded data and write the numerical series before drawing the four thesis figures.
 report(out)
 data = read("training-xy.json")
 results = read("validation.json")
@@ -30,6 +31,8 @@ def label(x,y,t,opt=''):
     emit(rf'\node[{opt}] at ({x},{y}) {{{t}}};')
 def line(x,y,u,v,s='grid'):
     emit(rf'\draw[{s}] ({x},{y})--({u},{v});')
+# Each figure gets a standalone TikZ source. Stop on a compiler error and clear the drawing buffer
+# after a successful build.
 def build(name):
     (out/(name+'.tex')).write_text(preamble+'\n'.join(lines)+r"""
 \end{tikzpicture}
@@ -71,6 +74,8 @@ for n in [0,216,512,816,1024]:
     line(x(n),9,x(n),7.8,'ink')
     label(x(n),5.4,n)
 label(78,1,'Training action')
+# PPO updates use the global action count. Episode boundaries below restart the reward curve
+# independently.
 for n in [512,1024]:
     line(x(n),9,x(n),72.5,'densely dashed,ink')
     label(x(n)-1,45.8,'Update '+str(n//512),'anchor=east,fill=white')
@@ -106,6 +111,8 @@ for t in range(0,36,5):
     for a,b in [(8,46),(59,149)]:line(a,h,b,h)
     for a in [7,58]:label(a,h,t,'anchor=east')
 label(1,26,'Time (s)','rotate=90')
+# Keep linked rounds and independent starts on separate horizontal axes with the same vertical time
+# scale.
 for mode,x0,width in [('linked',8,38),('independent',59,90)]:
     group=results[mode]
     step=width/len(group)
@@ -133,6 +140,8 @@ for i,(key,r) in enumerate(cases.items()):
     scale=4.8
     points=r['route']+r['xy']
     cx,cy=[(min(q)+max(q))/2 for q in zip(*points)]
+    # Apply the same translation and scale to both trajectories so the gap between plan and driven
+    # path remains meaningful.
     def project(p):
         return x0+17+(p[0]-cx)*scale,y0+26+(p[1]-cy)*scale
     box(x0,y0,x0+34,y0+52,'grid!20')

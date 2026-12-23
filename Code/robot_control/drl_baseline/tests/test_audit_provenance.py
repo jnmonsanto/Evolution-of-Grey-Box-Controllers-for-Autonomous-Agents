@@ -26,6 +26,8 @@ ACTIONS = MENG_PPO["total_timesteps"]
 ENVIRONMENT = {"scene_sha256": "1" * 64, "crowd_config_sha256": "2" * 64, "asset_lock_sha256": "b" * 64}
 
 
+# Translate the entire test route so a second split can be made without altering the adjacency or
+# ordering of its legs.
 def formal(split, y=0.0, environment=ENVIRONMENT):
     """A sealed formal tour; y moves the whole line so two splits have different geometry."""
     manifest = fixture()
@@ -41,6 +43,8 @@ def formal(split, y=0.0, environment=ENVIRONMENT):
     return seal(manifest)
 
 
+# This fixture exercises the evidence chain using synthetic metadata and placeholder bytes. It never
+# trains or deserialises a model.
 def production_run(output, mutate=None):
     """Write the files a completed Meng training run leaves next to its checkpoint."""
     checkpoint = output / "turtlebot4_ppo.zip"
@@ -90,6 +94,8 @@ def production_run(output, mutate=None):
     return checkpoint
 
 
+# Receipts must reject disagreements in any of the robot, observation or crowd traces, even when the
+# final outcome is identical.
 class ReceiptTests(unittest.TestCase):
     def setUp(self):
         self.manifest = formal("validation")
@@ -228,6 +234,8 @@ class ReceiptTests(unittest.TestCase):
             self.assertFalse((args.output / "round-attempts.jsonl").exists())
 
 
+# Test each link separately. A matching checkpoint digest cannot by itself establish the training
+# budget or route exclusions.
 class CheckpointTests(unittest.TestCase):
     def test_record_binds_training_files_journals_and_checkpoint_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -337,6 +345,8 @@ class CheckpointTests(unittest.TestCase):
         scope = evaluation_scope(record, formal("test", 7.0), environment(scene_sha256="8" * 64))
         self.assertEqual(scope["relation"], "different-scene")
 
+    # A tiny learning run exposes auto-reset and reload boundaries without needing a hospital or a
+    # full-budget training run.
     def test_trainer_journals_only_learning_and_records_the_run(self):
         import numpy as np
         from stable_baselines3 import PPO
@@ -481,6 +491,7 @@ class CommandLineWiringTests(unittest.TestCase):
         (root / f"{name}-receipt.json").write_text(json.dumps(replay_receipt(manifest, *summaries)))
         output = root / f"{name}-evaluation"
         argv = ["train", "evaluate-sequential", "--meng", "--evaluation-manifest", str(root / f"{name}.json"),
+                "--pose-source", "ground-truth",  # Match this historical direct-pose receipt.
                 "--checkpoint", str(root / "turtlebot4_ppo.zip"), "--asset-lock", str(root / "assets.json"),
                 "--replay-receipt", str(root / f"{name}-receipt.json"),
                 "--portable-root", str(root / "kit"), "--output", str(output)]
@@ -519,6 +530,7 @@ class CommandLineWiringTests(unittest.TestCase):
             self.assertFalse((root / "unlinked-evaluation").exists())
 
 
+# Invalid requests should fail before allocating a GPU or opening a reserved evaluation.
 class PreflightTests(unittest.TestCase):
     """These command lines must stop in the argument parser, before Isaac is imported."""
 

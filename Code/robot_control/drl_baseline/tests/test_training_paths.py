@@ -10,6 +10,7 @@ from drl_baseline.hospital_navigation import Pedestrians
 from drl_baseline.training_paths import TrainingPaths, JOURNAL, INDEX, episodes, read_index, check_walks, walk_episode
 
 
+# Exercise the real path journal with a minimal simulated crowd, avoiding USD and GPU dependencies.
 class Backend:
     pose_source = "ground-truth"
 
@@ -67,6 +68,8 @@ class TestPaths(unittest.TestCase):
         p.record([0, 1], b.step())
         p.close(True)
 
+    # Check the incomplete final episode too. Replaying only terminal episodes would silently drop
+    # training actions.
     def test_exact_frozen_walk_and_partial_episode(self):
         self.capture()
         self.capture(True)

@@ -7,6 +7,8 @@ import numpy as np
 from .observations import local_goal
 
 
+# The simulator and ROS wrappers pass scalar-first components here. Normalise before extracting the
+# yaw to avoid treating quaternion scale as rotation.
 def yaw_wxyz(quaternion):
     q = np.asarray(quaternion, dtype=float)
     if q.shape != (4,) or not np.isfinite(q).all() or np.linalg.norm(q) < 1e-8:
@@ -17,11 +19,15 @@ def yaw_wxyz(quaternion):
 
 def goal_input(pose, goal):
     """Planar pose and target must share the same reference frame."""
+    # Express displacement in the current base frame before scaling. One unit corresponds to 5 m, so
+    # a waypoint half a metre straight ahead becomes (0.1, 0).
     return np.clip(local_goal(pose, goal) / 5.0, -1, 1)
 
 
 def ros_goal_input(msg, goal, frame, base):
     """Use a Create 3 nav_msgs/Odometry sample and a target in its odom frame."""
+    # The coordinates have no meaning until both the odometry parent and the robot child frame agree
+    # with the route.
     if not frame or not base or (msg.header.frame_id, msg.child_frame_id) != (frame, base):
         raise ValueError("Odometry frame mismatch")
     p, q = msg.pose.pose.position, msg.pose.pose.orientation
@@ -40,6 +46,7 @@ class WheelOdometry:
 
     @staticmethod
     def _read(joints):
+        # Copy the joint sample because the simulator can reuse its buffers on the next tick.
         angles = np.array(joints, dtype=float, copy=True)
         if angles.shape != (2,) or not np.isfinite(angles).all():
             raise ValueError("Expected finite left and right wheel angles")
@@ -56,6 +63,8 @@ class WheelOdometry:
         left, right = self.wheel_travel(joints)
         turn = (right - left) / self.track
         mid = self.pose[2] + turn / 2
+        # Use the chord of the constant-curvature arc. NumPy's sinc includes π and gives the
+        # straight-line limit without a division by zero.
         distance = (left + right) / 2 * np.sinc(turn / (2*math.pi))
         self.pose[:2] += distance * np.array([math.cos(mid), math.sin(mid)])
         self.pose[2] = math.remainder(self.pose[2] + turn, 2*math.pi)

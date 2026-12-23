@@ -20,6 +20,8 @@ OUTCOMES = ("success", "collision", "timeout")
 MAX_REPLAYS = 2
 
 
+# Only this explicit fault classification permits another attempt. The caller must distinguish a
+# simulator failure from poor steering or a programming error.
 class InfrastructureFault(RuntimeError):
     """The simulator or harness failed; the round is invalid, not a policy failure."""
 
@@ -48,6 +50,8 @@ def run_round(backend, policy, manifest, round_spec):
     deadline = PROTOCOL["target_deadline_actions"]
     tolerance = PROTOCOL["final_goal_tolerance_m"]
     targets = manifest["targets"]
+    # Use three independent checksums. A stationary robot could otherwise hide a different scan or a
+    # pedestrian walking elsewhere in the scene.
     trace, observations, crowd = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     samples = 0
     records = []
@@ -55,6 +59,8 @@ def run_round(backend, policy, manifest, round_spec):
     def sample(observation):
         """Digest what the policy is given and where every pedestrian is at this decision."""
         nonlocal samples
+        # Hash the exact stored grid. Round goal coordinates and the sampled crowd state to the same
+        # precision as poses.
         observations.update(np.ascontiguousarray(observation["lidar"], dtype=np.float32).tobytes())
         observations.update(_rounded(observation["goal"]))
         crowd.update(_rounded(backend.crowd_state()))
@@ -65,12 +71,16 @@ def run_round(backend, policy, manifest, round_spec):
     observation, info = backend.start_round(manifest["robot_start"], round_spec["crowd"],
                                             round_spec["crowd_continuation_seed"], targets[0]["route"], **replay)
     for index, target in enumerate(targets):
+        # On arrival, the robot may still be up to 30 cm from the waypoint. Carry its actual
+        # pose into the next projection.
         if index:
             observation, info = backend.set_target(target["route"])
+        # Sample every leg start. At a switch the clock stays still but the goal changes.
         sample(observation)
         start_time = info["time_s"]
         previous = np.asarray(info["pose"], dtype=float)
         path_length = total_reward = 0.0
+        # Contact and clearance can overlap. classify() counts the failure once.
         contact = clearance_breach = False
         reward_components = {}
         for step in range(1, deadline + 1):
@@ -78,14 +88,22 @@ def run_round(backend, policy, manifest, round_spec):
             observation, reward, terminated, truncated, info = backend.step(action)
             sample(observation)
             pose = np.asarray(info["pose"], dtype=float)
+            # Accumulate actual horizontal motion between decisions. Straight-line target progress
+            # and travelled distance answer different questions.
             path_length += math.hypot(*(pose[:2] - previous[:2]))
             previous = pose
             total_reward += float(reward)
             for name, value in info.get("reward_components", {}).items():
                 reward_components[name] = reward_components.get(name, 0.0) + float(value)
             contact |= bool(info["contact"])
+            # Both distances are 0.30 m in this protocol. If either changes independently, the
+            # reported clearance flag must track the collision threshold in reward_outcome().
             clearance_breach |= info["clearance_m"] <= tolerance
+            # Trace the normalized command and the resulting x, y and yaw. Omit the height component
+            # of the Isaac pose.
             trace.update(_rounded(np.concatenate((action, pose[[0, 1, 3]]))))
+            # A task deadline ends the return. Accepting a wrapper time limit here would change the
+            # PPO interpretation.
             if truncated:
                 raise RuntimeError("Sequential targets must terminate, not truncate")
             if terminated:
@@ -106,6 +124,7 @@ def run_round(backend, policy, manifest, round_spec):
         })
         if outcome != "success":
             break
+    # Keep the unvisited suffix so an early collision cannot make the coverage denominator smaller.
     for target in targets[len(records):]:
         records.append({"target": target["index"], "status": "unattempted"})
     return {"round": round_spec["round"], "crowd_seed": round_spec["crowd_seed"], "status": "complete",
@@ -117,6 +136,7 @@ def evaluate(backend, policy, manifest, *, max_replays=MAX_REPLAYS, on_round=Non
     """Run every round; replay infrastructure-invalidated rounds from the manifest."""
     rounds, invalidated = [], []
     for round_spec in manifest["rounds"]:
+        # The original attempt plus at most two retries all start from the same frozen round state.
         for attempt in range(1, max_replays + 2):
             try:
                 result = run_round(backend, policy, manifest, round_spec)
@@ -126,6 +146,8 @@ def evaluate(backend, policy, manifest, *, max_replays=MAX_REPLAYS, on_round=Non
                            "traceback": traceback.format_exc(limit=5)}
                 invalidated.append(failure)
                 if on_round is not None:
+                    # Persist the invalidation before retrying so a later interruption leaves an
+                    # audit trail.
                     on_round(failure)
                 continue
             except Exception as error:
@@ -146,6 +168,8 @@ def evaluate(backend, policy, manifest, *, max_replays=MAX_REPLAYS, on_round=Non
     return rounds, invalidated
 
 
+# A policy with no arrivals supplies no travel metric. Zero seconds would make failed policies
+# appear fast.
 def _mean(values):
     finite = [value for value in values if value is not None]
     return sum(finite) / len(finite) if finite else None
@@ -168,6 +192,8 @@ def summarize(rounds, invalidated=()):
         "outcomes": counts,
         "contact_flags": sum(r["contact"] for r in attempted),
         "clearance_flags": sum(r["clearance_breach"] for r in attempted),
+        # Coverage uses every scheduled target. Failure probability here is conditional on having
+        # attempted the target.
         "success_coverage": len(successes) / scheduled if scheduled else None,
         "failure_rate_over_attempted": failures / len(attempted) if attempted else None,
         "successful_segment_means": {
@@ -188,4 +214,6 @@ def route_follow_policy(observation):
     """No-learning scripted controller used only for replay qualification."""
     x, y = observation["goal"]
     heading = math.atan2(y, x)
+    # Normalized 0.6 gives 0.4 m/s. The physics adapter doubles the second component, giving a turn
+    # rate of twice the bearing up to ±2 rad/s.
     return [0.6 if abs(heading) < 0.3 else -1.0, float(np.clip(heading, -1, 1))]

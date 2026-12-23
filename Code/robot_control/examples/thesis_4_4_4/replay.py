@@ -22,6 +22,8 @@ def independent(backend, policy, panel):
         source = first
         ticks = 0
 
+        # Use horizontal centre distances to the proposed robot start. A blocked start would change
+        # the initial collision risk.
         def gap(positions):
             delta = np.asarray(positions)[:, :2] - start["position"][:2]
             return np.linalg.norm(delta, axis=1).min()
@@ -32,6 +34,8 @@ def independent(backend, policy, panel):
             check(all(gap(r["crowd"]["positions"]) < 1 for r in panel["rounds"]), "Unexpected spawn")
             crowd = backend.pedestrians
             crowd.restore(first["crowd"], first["crowd_continuation_seed"], first["continuations"])
+            # Advance only pedestrian trajectories in 1/60 s increments before restoring the robot.
+            # Preserve the remaining paths at that precise offset.
             while gap(crowd.positions) < 1:
                 check(ticks < 3600, "Spawn blocked for 60 s")
                 crowd.step(1 / 60)
@@ -52,6 +56,8 @@ def compare(mode, rounds, output, steps):
     for r in rounds:
         for t in r["targets"]:
             if t["status"] == "attempted":
+                # The wrapper logs actions continuously. Partition that stream by attempted leg
+                # without allocating samples to any unvisited target.
                 segment = steps[cursor:cursor + t["actions"]]
                 cursor += t["actions"]
                 observed.append({"start_distance_m": segment[0][0],
@@ -70,6 +76,8 @@ def compare(mode, rounds, output, steps):
         differences.append(f"attempts: {len(observed)} vs {len(expected)}")
     for i, (new, old) in enumerate(zip(observed, expected), 1):
         for key in old:
+            # Keep the historical equality test strict, including full-precision floats and all
+            # trace digests. The saved comparison records differences before raising.
             if old[key] != new.get(key):
                 differences.append(f"attempt {i} {key}: {new.get(key)} vs {old[key]}")
     report = dict(mode=mode, formal=False, attempts=observed, differences=differences)
@@ -87,6 +95,8 @@ def drive(backend, panel, args):
     check(model.num_timesteps == 1024 and model.seed == 10, "Unexpected checkpoint")
     with np.load(DATA / "inputs.npz") as samples:
         actions = model.predict(dict(samples), deterministic=True)[0]
+    # This small fixed-input tolerance checks deserialisation only. A passing prediction check does
+    # not imply equality of closed-loop trajectories.
     error = np.max(np.abs(actions - np.asarray(read("weights.json")["actions"][-1])))
     print("Maximum absolute prediction difference", error, flush=True)
     check(error <= 1e-6, "Reloaded commands differ")
@@ -98,6 +108,8 @@ def drive(backend, panel, args):
     steps = []
     step = backend.step
 
+    # Observe the state on both sides of the actual step. The initial distance precedes motion,
+    # while clearance belongs to the resulting scan.
     def measure(command):
         start = math.dist(backend._pose()[:2], backend.goal[:2])
         result = step(command)
@@ -128,6 +140,8 @@ def main():
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from drl_baseline import evaluation_manifest as em, train
+    # Restrict this diagnostic to the supplied validation panel. The separate formal evaluator owns
+    # access to the reserved split.
     panel = em.load(DATA / "A.json.gz")
     check(panel["split"] == "validation" and panel["manifest_id"] == "screened-fresh-A",
           "Expected validation panel A")
@@ -145,6 +159,8 @@ def main():
         from drl_baseline.usd_assets import fingerprint
         check((SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ) == (10, 5, 6, 60), "Timing")
         args.scene, args.crowd_config, args.crowd_count = train.SCENE, train.CROWD_CONFIG, None
+        # Confirm that referenced meshes and layers resolve to the recorded bytes before comparing
+        # motion.
         args.verified_asset_lock = fingerprint(args.scene)
         check(args.verified_asset_lock == read("assets.json"), "Asset fingerprints differ")
         check(train.manifest_environment(args) == panel["environment"], "Environment differs")

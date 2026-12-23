@@ -1,6 +1,6 @@
 # Lidar Processing
 
-**Scope.** These ROS tools process 3D point clouds. The [TurtleBot 4 PPO baseline](../../../../robot_control/drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using wheel encoders and a calibrated IMU.
+**Scope.** These ROS tools process 3D point clouds. The [TurtleBot 4 PPO baseline](../../../../robot_control/drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using the simulated robot’s `/turtlebot4/odom` messages. Isaac supplies the independent scoring pose.
 
 A ROS2 workspace containing packages for processing 3D LiDAR pointcloud data and converting it to 2D laser scans for navigation and SLAM applications.
 

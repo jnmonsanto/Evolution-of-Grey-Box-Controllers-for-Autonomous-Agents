@@ -18,6 +18,8 @@ def check(ok, message):
         raise ValueError(message)
 
 
+# Check the complete data inventory before using any recorded value. An additional unlisted file is
+# a different input set.
 def verify():
     hashes = {}
     for line in (HERE / "SHA256SUMS").read_text().splitlines():
@@ -46,6 +48,8 @@ def table9():
     check([u["step"] for u in updates] == [512, 1024], "Wrong updates")
     check(updates[0]["before"] == weights["before"] and updates[0]["after"] == updates[1]["before"]
           and updates[1]["after"] == weights["after"], "Broken weight history")
+    # Table 4.9 partitions parameters by their PyTorch names. The overall column compares final and
+    # initial states directly, so a scalar changed twice counts once.
     groups = {"Convolutions and EMA": ("convolution", "ema"), "Mobile and CBAM": ("mobile", "cbam"),
               "Sub-goal and fusion": ("fusion", "goal"), "Actor": ("policy_net", "action_net", "log_std"),
               "Critic": ("value_net",)}
@@ -66,6 +70,8 @@ def table9():
               f"  approximate KL {metrics['train/approx_kl']:.4f}")
 
 
+# Report the two procedures separately. Give contact priority when both flags were raised during the
+# same attempt.
 def table10(mode, rows):
     counts = [len(rows), sum(t["outcome"] == "success" for t in rows),
               sum(t["clearance_breach"] and not t["contact"] for t in rows),
@@ -84,6 +90,8 @@ def training_steps():
     rows = [json.loads(line) for line in (DATA / "training-actions.jsonl").read_text().splitlines()]
     pos = renewals = 0
     with gzip.open(DATA / "training-paths.jsonl.gz", "rt") as stream:
+        # Join the compressed episode record to the route journal in lockstep. Each action must also
+        # agree with the flat command log.
         for i, (line, route) in enumerate(zip(stream, routes(), strict=True), 1):
             episode = json.loads(line)
             check(episode["episode"] == i and all(episode[k] == route[k] for k in
@@ -92,6 +100,7 @@ def training_steps():
             renewals += sum(map(len, episode["continuations"]))
             for j, step in enumerate(episode["steps"], 1):
                 row = rows[pos]
+                # Six physics ticks × 34 walkers × three coordinates × eight bytes per double.
                 raw = base64.b64decode(step["xyz_f64le"], validate=True)
                 check(len(raw) == 6*34*3*8 and hashlib.sha256(raw).hexdigest() == step["crowd"],
                       f"Pedestrians at action {pos+1}")
@@ -120,6 +129,8 @@ def report(output):
     check([r["actions"] for r in results["linked"]] == [216, 216, 220, 42], "Linked durations")
     check([r["leg"] for r in results["independent"] if r["outcome"] == "timeout"] == [], "Timeouts")
     check([r["leg"] for r in results["independent"] if r["contact"]] == [5], "Contact")
+    # Leg one is deliberately the same encounter in both procedures. The three matching hashes
+    # explain why it cannot be counted twice as independent evidence.
     check(all(results["linked"][0][k] == results["independent"][0][k]
               for k in ("trace_sha256", "observation_sha256", "crowd_sha256")), "First encounter")
     example = read("behaviour.json")
@@ -149,6 +160,8 @@ def report(output):
             for index, (episode, x, y) in enumerate(samples, 1):
                 goal = training[episode-1]["route"][-1][:2]
                 row = actions[index-1]
+                # Restart cumulative reward on an episode boundary, even when the PPO rollout
+                # continues.
                 if row["action_index"] == 1:
                     reward_sum = 0.0
                 reward_sum += row["reward"]

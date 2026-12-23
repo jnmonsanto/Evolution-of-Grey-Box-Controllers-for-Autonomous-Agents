@@ -1,19 +1,24 @@
 # TurtleBot 4 robot control
 
+[Follow one decision through the code](drl_baseline/WALKTHROUGH.md) from the two policy inputs to the wheel speeds, four reward terms and PPO update. The worked example uses the ROS run’s first clearance stop at training action 216.
+
 ## Choose the interface
 
-- [Reproduce §4.6.4](examples/thesis_4_4_4/README.md) checks the recorded training walks and both PPO updates, then validates the saved checkpoint on 25 legs with four recorded crowds.
+- [Run §4.6.4 with ROS odometry](examples/ros_odom_1024/README.md) runs 1,024 new actions, saves a separate checkpoint and checks both validation procedures.
+- [Replay the archived 21 December run](examples/thesis_4_4_4/README.md) checks the recorded training walks and both PPO updates, then validates the saved checkpoint on 25 legs with four recorded crowds.
 - [1,024-action PPO example](examples/ppo_1024/README.md) trains, saves and reloads the adapted controller, then runs the reloaded policy on a separate route with 34 pedestrians.
 - [Repeat training on saved paths](examples/ppo_1024/README.md#repeat-training-from-recorded-paths) starts PPO from the seed and checks every action and both updates against the new recording.
 - [Simulator checks without learning](examples/ppo_1024/README.md#simulator-checks) exercise the hospital without updating the policy.
 - [Interactive ROS 2](turtlebot4/README.md) exposes simulator odometry, transforms, LiDAR and RGB-D. Use it to inspect frames, timing and commands.
-- [Direct Isaac Sim](drl_baseline/README.md) uses the native chassis pose throughout waypoint traversal with a 0.5 m lookahead. The planned LiDAR versus LiDAR plus RGB-D study holds guidance fixed. [Static route screening and pedestrian steering](drl_baseline/README.md#hospital-route-clearance-and-scripted-pedestrian-avoidance) cover the lower stair and a separate scripted validation option.
-- Scripted verification checks movement, sensing and exact replay on panel A. PPO verification uses native guidance to check both heads, the shared network and reload. The restored policy drove four linked rounds and 25 separate starts. The reader example tests one generated route. Keep pedestrian avoidance disabled for PPO and replay qualification.
+- [Headless Isaac Sim](drl_baseline/README.md) uses the simulated odometry topic for waypoint traversal with a 0.5 m lookahead. The planned LiDAR versus LiDAR plus RGB-D study holds guidance fixed. [Static route screening and pedestrian steering](drl_baseline/README.md#hospital-route-clearance-and-scripted-pedestrian-avoidance) cover the lower stair and a separate scripted validation option.
+- Archived direct-pose scripted verification checks movement, sensing and exact replay on panel A. PPO verification uses native guidance to check both heads, the shared network and reload. The restored policy drove four linked rounds and 25 separate starts. The reader example tests one generated route. Keep pedestrian avoidance disabled for PPO and replay qualification.
 - Earlier wheel–IMU stop diagnostics compare commands, estimated and true poses, and 10 Hz sweeps. For matched runs, use the same simulator start times, trajectories and checkpoint. Adaptive weighting applies only to optional fusion. Steering bounds are unchanged. Report clearance-only endings separately from physical contact.
 
 ## Navigation guidance
 
-Native simulated odometry (`--pose-source ground-truth`, the default) reads chassis position and heading directly from Isaac. Waypoints share the simulator frame. The policy sees only the relative sub-goal up to 0.5 m ahead and the 80 × 80 grid of up to five 10 Hz LiDAR scans. Use `--pose-source wheel-imu` only for a separate drift experiment. The main CLI also accepts `fused` as its alias and `wheel` for encoders alone. Match pose source and package when qualifying replay. Never reuse a wheel–IMU receipt for native guidance. The interactive ROS 2 graph publishes chassis motion on `/turtlebot4/odom`. Headless PPO does not subscribe. On hardware, use the Create 3 estimate from `/odom` after aligning the route to the odometry frame. Check drift separately.
+Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of up to five 10 Hz LiDAR scans. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
+
+The archived direct-pose replay and single-route example keep their direct-pose defaults. Use `--pose-source ground-truth` to reproduce that guidance in the main CLI. Wheel and wheel–IMU guidance are separate experiments. Match the guidance source, package and environment across training, scripted qualification and validation.
 
 [Code overview](../README.md) · [TurtleBot 4 DRL baseline](drl_baseline/README.md) · Current TODO
 
@@ -168,7 +173,7 @@ See the validation record.
 
 ## Verify the episode backend and run PPO
 
-Run the [1,024-action PPO example](examples/ppo_1024/README.md) with Isaac Sim 6.0.1. The headless backend opens the scene directly. It does not need the interactive ROS graph. Use the [baseline guide](drl_baseline/README.md) for the observation format, full training protocol and separate scripted diagnostics.
+Run the [1,024-action PPO example](examples/ppo_1024/README.md) with Isaac Sim 6.0.1. That single-route example opens the scene directly. For Meng training and validation use the [headless State graph and subscriber](examples/ros_odom_1024/README.md). Use the [baseline guide](drl_baseline/README.md) for the observation format, full training protocol and separate scripted diagnostics.
 
 ## Replicator Agent and ROS bag recording
 

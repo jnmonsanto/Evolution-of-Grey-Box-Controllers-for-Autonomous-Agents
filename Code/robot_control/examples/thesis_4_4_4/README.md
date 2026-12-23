@@ -1,6 +1,8 @@
-# Reproduce the 1,024-action PPO experiment in §4.6.4
+# Replay the archived 21 December direct-pose experiment
 
-The [21 December report](../../../Thesis.pdf#page=74) describes this experiment on printed pp. 56–60. The directory retains the original section number so that existing commands continue to work.
+This procedure uses direct chassis guidance by default. Use [the ROS training and validation procedure](../ros_odom_1024/README.md) for the current method. Its checkpoint and results are separate.
+
+The [21 December report](https://github.com/jnmonsanto/Evolution-of-Grey-Box-Controllers-for-Autonomous-Agents/blob/ca7c05736280fbb51642f37c5e73eccbb1e7aebf/Thesis.pdf) describes this experiment on printed pp. 56–60. All table and figure numbers below refer to that edition. For [current §4.6.4](../../../Thesis.pdf#page=74), use the ROS procedure above. The directory retains its original name so existing commands continue to work.
 
 The [data](data) directory contains the seed-10 training routes, pedestrian trajectories, checkpoint and validation records for the adapted Meng baseline. You can reconstruct the figures offline, train from the same initialisation, or drive the saved policy. The [separate worked example](../ppo_1024/README.md) generates a new case.
 
@@ -48,7 +50,9 @@ export OMP_NUM_THREADS=4 OMP_THREAD_LIMIT=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREA
 "$isaac_python" "$replay/replay.py" independent --gpu "$gpu" --output "$work/independent"
 ```
 
-[heads.py](heads.py) verifies the restored tensors, Adam step counts, actor and critic, and gradients through both branches on 16 observations. [replay.py](replay.py) checks scene dependencies, routes and the reloaded commands. The actor chooses both velocities deterministically. Native simulated odometry supplies a relative sub-goal up to 0.5 m ahead. The other input is an 80 × 80 grid of up to five 10 Hz LiDAR scans.
+[heads.py](heads.py) verifies the restored tensors, Adam step counts, actor and critic, and gradients through both branches on 16 observations. [replay.py](replay.py) checks scene dependencies, routes and the reloaded commands. The actor chooses both velocities deterministically. Native simulated odometry supplies a relative sub-goal up to 0.5 m along the route from the robot’s projection. The other input is an 80 × 80 grid of up to five 10 Hz LiDAR scans.
+
+The following measurements belong to the original server.
 
 | Procedure | Attempts | Arrivals | Clearance stops | Contacts | Timeouts | Actions |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -59,6 +63,8 @@ export OMP_NUM_THREADS=4 OMP_THREAD_LIMIT=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREA
 * **Separate starts.** Each leg starts with the first crowd. At seven starts the crowd advanced on its recorded paths at 60 Hz until there was 1 m of separation. Leg 5 ended in side table contact after 17.0 s. The last scan measured 59.2 cm. Leg 1 repeats the first linked encounter, so keep the two procedures separate.
 
 Look for `MATCH` and an empty `differences` list in each `comparison.json`. Check each attempt and all three [trace hashes](../../drl_baseline/sequential.py). The episode code uses `collision` for both a clearance breach and contact. These short trials do not measure a fully trained policy. No reserved test is run.
+
+**Replaying on another machine.** A second system passed the asset checks and the 16 prediction checks but failed exact replay. The linked rounds still took 694 actions in total, with different counts in two rounds. The separate starts took 2,862 actions. Leg 3 timed out at 600 actions and leg 5 stopped on measured clearance after 168 actions. There were 24 clearance stops, no contacts and no arrivals. Keep the original table with its original system. Preserve the new comparison files even when the process exits with an error. For a strict comparison, run the two commands separately so a failure in one does not prevent the other from running.
 
 ## Files
 

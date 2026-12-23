@@ -5,6 +5,7 @@ import json
 # Meng Table 1; batch 128 from the table, not the prose's 512 (decision log, 2 December 2026).
 MENG_PPO = {"n_steps": 512, "batch_size": 128, "n_epochs": 10, "gamma": 0.99,
             "ent_coef": 0.0, "vf_coef": 0.5, "total_timesteps": 512000}
+# Meng Fig. 7 compares these rates. The switch at a particular update is an Isaac study choice.
 INITIAL_LR = 1e-3
 FINAL_LR = 3e-4
 
@@ -27,6 +28,8 @@ class StepLearningRate:
         self.final = float(final)
 
     def __call__(self, progress_remaining):
+        # Recover whole collected actions from SB3's remaining fraction. Rounding avoids a one-step
+        # error at a floating-point boundary.
         completed = round((1.0 - progress_remaining) * self.total_timesteps)
         return self.initial if completed < self.boundary else self.final
 
@@ -35,6 +38,8 @@ class StepLearningRate:
                 "step_at_actions": self.boundary, "total_timesteps": self.total_timesteps}
 
 
+# Policy configuration can contain nested classes, schedules or tuples. Convert it to readable JSON
+# without changing the objects passed to SB3.
 def _plain(value):
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
@@ -53,6 +58,7 @@ def effective_config(model, schedule=None):
     """Record the hyperparameters SB3 will actually use, including defaults."""
     policy = model.policy
     clip = model.clip_range(1.0) if callable(model.clip_range) else model.clip_range
+    # Count shared encoder parameters once even though both heads use them.
     parameters = sum(p.numel() for p in policy.parameters())
     trainable = sum(p.numel() for p in policy.parameters() if p.requires_grad)
     config = {
@@ -71,5 +77,6 @@ def effective_config(model, schedule=None):
         "parameter_count": int(parameters), "trainable_parameter_count": int(trainable),
         "parameter_bytes": int(sum(p.numel() * p.element_size() for p in policy.parameters())),
     }
+    # Fail immediately if an unexpected library value cannot be saved with the run.
     json.dumps(config)
     return config

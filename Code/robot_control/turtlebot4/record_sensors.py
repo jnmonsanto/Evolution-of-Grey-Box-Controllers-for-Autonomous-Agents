@@ -37,6 +37,8 @@ def main():
         parser.error(f'IRA scene does not exist on this machine: {scene}')
     # Combine required/optional requests, preserve order and remove duplicates.
     # Absolute topic names are validated, but presence and message delivery are not.
+    # Preserve the configured order when a topic occurs in both lists. The bag can only contain
+    # messages actually published during the recording.
     topics = list(dict.fromkeys(config['topics'] + config.get('optional_topics', [])))
     if not topics or not all(isinstance(t, str) and t.startswith('/') for t in topics):
         parser.error('Topics must be a nonempty list of absolute ROS topic names')
@@ -45,6 +47,8 @@ def main():
     root = (config_path.parent / config['output_root']).resolve()
     name = datetime.datetime.now(datetime.timezone.utc).strftime('turtlebot4_%Y%m%dT%H%M%S_%fZ')
     run = root / name
+    # Use Isaac's simulation clock for alignment with message headers. The camera writer has a
+    # separate output directory.
     command = ['ros2', 'bag', 'record', '--use-sim-time', '-o', str(run / 'rosbag'), *topics]
     # Exit before executable discovery or filesystem writes when only inspecting.
     if args.dry_run:

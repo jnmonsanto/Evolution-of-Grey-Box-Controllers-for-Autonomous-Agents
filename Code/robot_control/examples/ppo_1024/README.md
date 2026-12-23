@@ -1,10 +1,12 @@
 # Train and reload a TurtleBot 4 policy in 1,024 actions
 
+This procedure uses direct chassis guidance by default. Use [the ROS training and validation procedure](../ros_odom_1024/README.md) for the current method. Its checkpoint and results are separate.
+
 [Shared setup](#set-up) → [Train PPO and validate the checkpoint](#run-the-experiment) · [Optional simulator checks without learning](#simulator-checks)
 
 This example runs two PPO updates in the Isaac Sim hospital, saves the policy, reloads it and lets the reloaded policy drive one held-out route with 34 moving pedestrians. It generates its routes and crowd locally. You can start from a clean clone without a checkpoint, route manifest, separate launcher or ROS 2 session.
 
-**Looking for the exact trials in §4.6.4?** The [checkpoint replay](../thesis_4_4_4/README.md) can repeat training on the recorded walks or validate the saved policy. This example generates a fresh case.
+For [thesis §4.6.4](../../../Thesis.pdf#page=74), use the [ROS procedure](../ros_odom_1024/README.md#repeat-and-inspect). The [archived checkpoint](../thesis_4_4_4/README.md) uses direct guidance. This example generates a fresh single-route case.
 
 ## Set up
 
@@ -37,7 +39,7 @@ python3 "$example/check_run.py" "$work/run"
 
 [The launcher](run.py) opens Isaac headlessly. [The experiment](experiment.py) uses the [hospital backend](../../drl_baseline/isaac_episode.py), [Meng feature extractor](../../drl_baseline/policy.py) and [PPO settings](../../drl_baseline/ppo_config.py). The seed is 10, with two rollouts of 512 actions, minibatches of 128, ten epochs per rollout and a learning rate of 0.001. The actor and critic use hidden layers of 256 and 128 units respectively.
 
-Native simulated odometry (`--pose-source ground-truth`, the default) reads chassis position and heading directly from Isaac. Waypoints share the simulator frame. The policy sees only the relative sub-goal up to 0.5 m ahead and the 80 × 80 grid of up to five 10 Hz LiDAR scans. Each target has a 600-action deadline. The thesis used native guidance in the 1,024-action check. To run the optional wheel–IMU experiment, append `--pose-source wheel-imu` to both the launch and check commands. Use a fresh directory. Check `pose_source` in `summary.json`. For the baseline it should read `ground-truth`. The thesis used a separate diagnostic launcher and evaluated the checkpoint in four linked rounds and 25 separate starts. This example tests a single generated case.
+Native simulated odometry (`--pose-source ground-truth`, the default) reads chassis position and heading directly from Isaac. Waypoints share the simulator frame. The policy sees only the relative sub-goal up to 0.5 m along the route from the robot’s projection and the 80 × 80 grid of up to five 10 Hz LiDAR scans. Each target has a 600-action deadline. The thesis used native guidance in the 1,024-action check. To run the optional wheel–IMU experiment, append `--pose-source wheel-imu` to both the launch and check commands. Use a fresh directory. Check `pose_source` in `summary.json`. For the baseline it should read `ground-truth`. The thesis used a separate diagnostic launcher and evaluated the checkpoint in four linked rounds and 25 separate starts. This example tests a single generated case.
 
 The simulator samples 25 evaluation routes with seed 64117. Training excludes their endpoint pairs in both directions. The first route is the example validation case, with pedestrian seed 88201. After training, the example compares the saved and reloaded policy tensors and 16 deterministic action predictions. Only the reloaded policy selects validation actions. No scripted steering or pedestrian avoidance intervenes.
 

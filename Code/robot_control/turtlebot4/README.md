@@ -2,7 +2,7 @@
 
 ## Which measurements to compare
 
-For interactive checks inspect `/turtlebot4/scan`, transforms, timing and the simulated odometry topic. For [PPO](../drl_baseline/README.md), compare `guidance_xyyaw` with `pose` at the same action end. The default guidance matches the horizontal chassis pose. Six physics ticks elapse between scans. The 10 Hz PhysX sweep and contact reports come directly from the simulator. Keep colour and depth acquisition separate from this baseline.
+For interactive checks inspect `/turtlebot4/scan`, transforms, timing and the simulated odometry topic. For [PPO](../drl_baseline/README.md), compare `guidance_xyyaw` with `pose` at the same action end. Check the differences in position and wrapped heading after applying the fixed frame alignment. Six physics ticks elapse between scans. The 10 Hz PhysX sweep and contact reports come directly from the simulator. Keep colour and depth acquisition separate from this baseline.
 
 The mounted scan plane is about 21.4 cm above the floor. The headless `verify-meng --qualification direction` check instead holds the ray origin 0.35 m above the pedestrian path, changes heading and compares angular coverage. It cannot verify low obstacles at the sensor mount or the response of the interactive RTX scanner.
 
@@ -10,7 +10,7 @@ A raw beam length starts at the sensor. The 30 cm clearance rule uses the robot 
 
 ## Interactive checks and navigation guidance
 
-The interactive ROS 2 graph publishes chassis motion on `/turtlebot4/odom`. Headless PPO does not subscribe. On hardware, use the Create 3 estimate from `/odom` after aligning the route to the odometry frame. Check drift separately. Use `--pose-source wheel-imu` only for a separate drift experiment. The main CLI also accepts `fused` as its alias and `wheel` for encoders alone. Match pose source and package when qualifying replay. Never reuse a wheel–IMU receipt for native guidance.
+The interactive ROS 2 graph publishes chassis motion on `/turtlebot4/odom`. The [new headless PPO procedure](../examples/ros_odom_1024/README.md) subscribes in a separate ROS domain and requests the scene’s State graph at each decision. The direct-pose replay remains separate. On hardware, use the Create 3 estimate from `/odom` after aligning the route to the odometry frame. Check drift separately. Use `--pose-source wheel-imu` only for a separate drift experiment. The main CLI also accepts `fused` as its alias and `wheel` for encoders alone. Match pose source and package when qualifying replay. ROS guidance needs its own matching receipt. A wheel–IMU or direct-pose receipt is incompatible.
 
 [Train PPO for 1,024 actions and reload the checkpoint](../examples/ppo_1024/README.md#run-the-experiment) · [Check the simulator without learning](../examples/ppo_1024/README.md#simulator-checks)
 

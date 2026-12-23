@@ -17,6 +17,8 @@ def main():
     output = args.output.resolve()
     if args.gpu < 0 or output.exists():
         parser.error("Use a nonnegative GPU index and a new output directory")
+    # Set the numerical libraries' thread limits before importing the simulator and PPO. Thread
+    # counts can affect rounding in parallel reductions.
     for name in ("OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
         os.environ[name] = "4"
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -24,6 +26,7 @@ def main():
     from isaacsim import SimulationApp
 
     output.mkdir(parents=True)
+    # Give this run its own Kit state so a new simulation does not reuse another run's settings.
     extra = ["--portable-root", str(output / "kit")]
     for ext in ("isaacsim.core.api", "isaacsim.core.prims",
                 "omni.anim.navigation.core"):
@@ -38,6 +41,8 @@ def main():
         from drl_baseline.isaac_episode import IsaacEpisode
         from experiment import run
 
+        # Use the real populated episode and the full per-target deadline. Only the overall learning
+        # budget is shortened.
         backend = IsaacEpisode(SCENE.resolve(), max_steps=600, crowd_config=CROWD_CONFIG,
                                pose_source=args.pose_source)
         try:

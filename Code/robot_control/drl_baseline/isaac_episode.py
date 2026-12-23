@@ -15,17 +15,21 @@ from .route_progress import RouteProgress
 from .fused_odometry import FusedOdometry, imu_quaternion, stationary_rates
 from .odometry import WheelOdometry, goal_input
 
+# Trace a single decision from step() to _drive(), the six physics advances, _scan() and
+# _observation(). Reset and linked target changes differ in which state survives.
 ROBOT = "/root/hospital/turtlebot4"
 BASE = f"{ROBOT}/Geometry/base_link"
 SCAN = f"{BASE}/shell_link/rplidar_link/Scan"
 PHYSICS_HZ = 60
 ACTION_TICKS = 6
+# The action and scan periods coincide for the current A1 profile. Tick counters use simulation time
+# throughout.
 SCAN_TICKS = PHYSICS_HZ // SCAN_HZ
-WHEEL_RADIUS = 0.03575
-WHEEL_SEPARATION = 0.233
+WHEEL_RADIUS = 0.03575  # Metres from axle to tread.
+WHEEL_SEPARATION = 0.233  # Metres between left and right wheel centres.
 LINEAR_LIMIT = 0.5
 ANGULAR_LIMIT = 2.0
-SETTLE_TICKS = 30
+SETTLE_TICKS = 30  # Half a simulated second, outside the episode clock.
 
 
 def sweep_yaw(profile, mount_yaw):
@@ -37,31 +41,47 @@ def sweep_yaw(profile, mount_yaw):
 
 def heading_reward(relative_goal, beam_points):
     """Select the closest feasible direction on Meng's deterministic 60-heading grid."""
+    # Meng Eqs. 5–9. Score the sub-goal after motion. The forward half-plane constrains the reward
+    # search even though the policy sees a full turn of LiDAR.
     target = float(np.clip(math.atan2(relative_goal[1], relative_goal[0]), -np.pi / 2, np.pi / 2))
     distances = np.linalg.norm(beam_points, axis=1)
     angles = np.arctan2(beam_points[:, 1], beam_points[:, 0])
+    # These are ranges from the base centre after applying the mount offset. NaN slots fail the
+    # eligibility checks.
     eligible = (distances > 0) & (distances < 5) & (abs(angles) <= np.pi / 2)
     # Keep invalid beam slots so missing returns do not shift group boundaries.
     masked = np.where(eligible, distances, np.inf)
+    # Pad the final incomplete group with infinity so it cannot win a minimum.
     groups = np.pad(masked, (0, -len(masked) % 6), constant_values=np.inf).reshape(-1, 6)
     populated = np.flatnonzero(np.isfinite(groups).any(axis=1))
+    # Convert each winning within-group index back to the full sweep before looking up its bearing.
     obstacles = angles[6 * populated + np.argmin(groups[populated], axis=1)]
+    # An empty forward view gives zero deviation. A completely blocked search uses +π/2 instead.
     chosen = target
     if obstacles.size:
+        # Use Eq. 8's half-open grid, then Eq. 9's absolute angular gap. All angles here are in
+        # [−π/2, π/2].
         candidates = np.linspace(-np.pi / 2, np.pi / 2, 60, endpoint=False)
         feasible = candidates[np.all(abs(candidates[:, None] - obstacles) >= 0.2, axis=1)]
+        # argmin keeps the first computed minimum. An exact tie favours the smaller candidate angle.
         chosen = float(feasible[np.argmin(abs(feasible - target))]) if feasible.size else np.pi / 2
     return 0.6 * (np.pi / 6 - abs(chosen - target))
 
 
 def reward_outcome(previous, distance, clearance, yaw_rate, contact, timeout, heading):
     """Return the baseline reward components and Gymnasium ending flags."""
+    # Thesis §4.6.1 resolves simultaneous endings in this order. A collision still receives ordinary
+    # progress, never a success bonus or an extra timeout penalty.
     collision = contact or clearance <= 0.3
     success = distance <= 0.3 and not collision
     deadline = timeout and not (collision or success)
+    # Only the goal component switches to ±20 on arrival or expiry. Obstacle, turning and heading
+    # terms still contribute on the final action.
     components = {
         "goal": 20.0 if success else -20.0 if deadline else 3.2 * (previous - distance),
         "obstacle": -20.0 if collision else -0.2 * max(1.2 - clearance, 0.0),
+        # Apply the threshold symmetrically to the commanded yaw rate. At ±2 rad/s the penalty
+        # reaches −0.30, below the paper's 0.50 cap in magnitude.
         "rotation": -min(0.2 * max(abs(yaw_rate) - 0.5, 0.0), 0.5),
         "heading": heading,
     }
@@ -72,11 +92,13 @@ class IsaacEpisode:
     """Own the physics timeline. Instantiate only after SimulationApp startup."""
 
     odometry = None
+    ros_odom = None
+    reward_progress = None
 
     def __init__(self, scene, *, max_steps=300, test_room=False, crowd_config=None, crowd_count=None, pose_source="ground-truth"):
         if pose_source == "fused":  # Compatibility with earlier launch scripts.
             pose_source = "wheel-imu"
-        if pose_source not in ("wheel-imu", "wheel", "ground-truth"):
+        if pose_source not in ("ros-odom", "wheel-imu", "wheel", "ground-truth"):
             raise ValueError("Unknown pose source")
         self.pose_source = pose_source
         from isaacsim.core.api import World
@@ -89,6 +111,8 @@ class IsaacEpisode:
         if max_steps < 1:
             raise ValueError("max_steps must be positive")
         context = omni.usd.get_context()
+        # Leave the native State publisher active only for ROS guidance. Drive,
+        # camera and LiDAR graphs must never compete with the direct physics loop.
         self.overlay = TemporaryDirectory(prefix="turtlebot4-episode-")
         source = Sdf.Layer.FindOrOpen(str(scene))
         layer = Sdf.Layer.CreateNew(str(Path(self.overlay.name) / "episode.usda"))
@@ -97,6 +121,8 @@ class IsaacEpisode:
             if key not in ("subLayers", "subLayerOffsets"):
                 layer.pseudoRoot.SetInfo(key, source.pseudoRoot.GetInfo(key))
         for graph in ("Drive", "State", "Camera", "Lidar"):
+            if graph == "State" and pose_source == "ros-odom":
+                continue
             Sdf.CreatePrimInLayer(layer, f"/root/TurtleBot4_{graph}").active = False
         if test_room:
             Sdf.CreatePrimInLayer(layer, "/root/hospital").referenceList.ClearEditsAndMakeExplicit()
@@ -112,6 +138,8 @@ class IsaacEpisode:
             cache = UsdGeom.XformCache()
             base = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(BASE))
             laser = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(SCAN))
+            # USD composes row transforms in this order. Express the authored sensor origin and
+            # forward axis relative to the chassis once, before the robot moves.
             mount = laser * base.GetInverse()
             self.mount_xyz = np.array(mount.ExtractTranslation())
             forward = mount.TransformDir(Gf.Vec3d(1, 0, 0))
@@ -127,12 +155,16 @@ class IsaacEpisode:
                 for prim in Usd.PrimRange(stage.GetPrimAtPath("/root/hospital"), Usd.TraverseInstanceProxies())
             ):
                 raise RuntimeError("Hospital payload did not resolve with collision geometry")
+            # Request reports on every rigid robot link so a bumper impact can end the action even
+            # if the scanner looks over the obstacle.
             for prim in Usd.PrimRange(stage.GetPrimAtPath(ROBOT)):
                 if prim.HasAPI(UsdPhysics.RigidBodyAPI):
                     PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.0)
             scene_prim = stage.GetPrimAtPath("/PhysicsScene")
             PhysxSchema.PhysxSceneAPI.Apply(scene_prim).CreateEnableEnhancedDeterminismAttr(True)
 
+        # Supplying the crowd configuration selects the NavMesh task even for a density of zero. The
+        # static fixture has a different deadline contract.
         self.pedestrians = None
         self.navigation = None
         if crowd_config is not None:
@@ -141,6 +173,7 @@ class IsaacEpisode:
             with Usd.EditContext(stage, stage.GetSessionLayer()):
                 self.pedestrians = Pedestrians(stage, self.navigation, count if crowd_count is None else crowd_count)
 
+        # Manual stepping holds the world still between decisions, including while PPO optimises.
         self.world = World(physics_dt=1 / PHYSICS_HZ, rendering_dt=1 / PHYSICS_HZ)
         self.robot = self.world.scene.add(SingleArticulation(BASE, name="turtlebot4"))
         self.imu = None
@@ -157,6 +190,7 @@ class IsaacEpisode:
             from isaacsim.core.simulation_manager import SimulationManager
 
             self.pedestrians.bind_physics(SimulationManager.get_physics_sim_view())
+        # Resolve joint indices by name. The two entries used below are always left, then right.
         self.wheels = np.array([self.robot.get_dof_index(name) for name in
                                 ("left_wheel_joint", "right_wheel_joint")])
         self.default_joints = np.array(self.robot.get_joint_positions(), copy=True)
@@ -171,18 +205,23 @@ class IsaacEpisode:
                     "evaluation", self._clear_endpoint,
                     [(held[0], held[-1]) for held in self.evaluation_routes], include_reverse=False)
                 self.evaluation_routes.append(route)
-            # Training excludes these endpoint pairs in both directions. A loaded
-            # evaluation manifest replaces them with its frozen target segments.
+            # The full trainer adds both formal splits to these diagnostic exclusions.
+            # The recorded example sets its own exclusion list for the saved panel.
             self.held_out_pairs = [(route[0], route[-1]) for route in self.evaluation_routes]
 
         self.path_from_id = PhysicsSchemaTools.intToSdfPath
         self.contact = False
         self.contact_body = None
+        # Keep the subscription alive for the lifetime of the scene. The callback accumulates
+        # evidence across all ticks of one command.
         self.contact_subscription = get_physx_simulation_interface().subscribe_contact_report_events(
             self._on_contact
         )
         self.history = deque(maxlen=HISTORY_FRAMES)
         self.done = True
+        if pose_source == "ros-odom":
+            from .ros_odometry import RosOdometry
+            self.ros_odom = RosOdometry(self.spawn, self.orientation, PHYSICS_HZ)
 
     @staticmethod
     def _robot_path(path):
@@ -192,6 +231,8 @@ class IsaacEpisode:
     def _make_room(stage, spawn):
         from pxr import Gf, UsdGeom, UsdPhysics
 
+        # This small fixture isolates wheel motion and contact handling from hospital assets and
+        # pedestrian paths.
         ground = UsdGeom.Cube.Define(stage, "/root/TestFloor")
         ground.AddTranslateOp().Set(Gf.Vec3d(float(spawn[0]), float(spawn[1]), -0.05))
         ground.AddScaleOp().Set(Gf.Vec3f(3, 3, 0.05))
@@ -209,6 +250,8 @@ class IsaacEpisode:
 
         def hit(item):
             nonlocal occupied
+            # A shape and its owning body may have different paths. Exclude both moving actors from
+            # the static route check.
             names = (str(item.rigid_body), str(item.collision))
             if not any(self._robot_path(x) or x.startswith(CROWD_ROOT + "/") for x in names):
                 occupied = True
@@ -219,6 +262,8 @@ class IsaacEpisode:
         return occupied
 
     def _clear_endpoint(self, point):
+        # Half-extents in metres give a 64 cm square footprint spanning 1.5–44.5 cm above the route
+        # surface.
         return not self._static_overlap(np.asarray(point) + [0., 0., .23], [.32, .32, .215])
 
     def check_routes(self, targets):
@@ -233,6 +278,8 @@ class IsaacEpisode:
         for header in headers:
             a = self._robot_path(str(self.path_from_id(header.actor0)))
             b = self._robot_path(str(self.path_from_id(header.actor1)))
+            # Exactly one body must belong to this robot. Ignore self-contact and unrelated scene
+            # collisions.
             if a != b:
                 start = header.contact_data_offset
                 end = start + header.num_contact_data
@@ -241,16 +288,20 @@ class IsaacEpisode:
                     self.contact = True
                     other = header.actor1 if a else header.actor0
                     body = str(self.path_from_id(other))
+                    # Keep a pedestrian identifier in preference to a simultaneous static hit.
                     if self.contact_body is None or body.startswith(CROWD_ROOT + "/"):
                         self.contact_body = body
 
     def _drive(self, linear, angular):
+        # A positive yaw makes the right wheel faster. Convert tangential m/s to joint rad/s using
+        # the wheel radius.
         half = angular * WHEEL_SEPARATION / 2
         velocity = np.array((linear - half, linear + half)) / WHEEL_RADIUS
         self.robot.apply_action(self.action_type(joint_velocities=velocity, joint_indices=self.wheels))
 
     def _pose(self):
         position, quaternion = self.robot.get_world_pose()
+        # Isaac supplies the scalar first. Keep z for the scanner but use yaw for planar guidance.
         w, x, y, z = quaternion
         yaw = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
         return np.array((*position, yaw))
@@ -258,6 +309,8 @@ class IsaacEpisode:
     def _scan(self, pose=None):
         x, y, z, yaw = self._pose() if pose is None else pose
         offset_x, offset_y, offset_z = self.mount_xyz
+        # Rotate the fixed horizontal mount offset with the chassis. The horizontal query models an
+        # instantaneous sweep with no rolling distortion or optical effects.
         start = (float(x + math.cos(yaw) * offset_x - math.sin(yaw) * offset_y),
                  float(y + math.sin(yaw) * offset_x + math.cos(yaw) * offset_y),
                  float(z + offset_z))
@@ -265,6 +318,8 @@ class IsaacEpisode:
         angles = angle_min + np.arange(rays) * increment
         ranges = np.full(rays, np.inf)
         self.crowd_beams = 0
+        # Cast in world coordinates. Retain the original beam order for the later robot-frame
+        # projection.
         for i, angle in enumerate(angles + yaw + self.sweep_yaw):
             closest = math.inf
             crowd_hit = False
@@ -273,6 +328,8 @@ class IsaacEpisode:
                 nonlocal closest, crowd_hit
                 body = str(item.rigid_body)
                 shape = str(item.collision)
+                # PhysX may report several shapes in any order. Keep the nearest non-robot shape and
+                # its identity together.
                 if item.distance < closest and not (self._robot_path(body) or self._robot_path(shape)):
                     closest = item.distance
                     crowd_hit = body.startswith(CROWD_ROOT + "/") or shape.startswith(CROWD_ROOT + "/")
@@ -281,16 +338,24 @@ class IsaacEpisode:
             self.query.raycast_all(start, (math.cos(angle), math.sin(angle), 0.0), far, hit)
             ranges[i] = closest
             self.crowd_beams += int(crowd_hit and near <= closest <= far)
+        # The same sweep has two consumers. Clearance uses even near-blind-zone hits. Policy and
+        # heading use only valid returns in the instrument's nominal range.
         sensor_pose = (*self.mount_xyz[:2], self.sweep_yaw)
         valid = (ranges > 0) & (ranges <= far)
         raw_points = scan_points(ranges, angle_min, increment, 0.0, far, sensor_pose)
         scan_clearance = float(np.min(np.linalg.norm(raw_points, axis=1), initial=np.inf))
+        # A hit at the ray origin drops out of polar projection. Its base-frame distance is the
+        # horizontal offset of the scanner.
         if np.any(ranges == 0):
             scan_clearance = min(scan_clearance, math.hypot(offset_x, offset_y))
         self.clearance = scan_clearance
 
         measured = valid & (ranges >= near)
+        # raw_points already omits misses. Restrict the measured mask to that compact indexing
+        # before slicing.
         points = raw_points[measured[valid]]
+        # Preserve holes for the six-beam reward groups. The raster only needs the compact point
+        # cloud.
         self.heading_beams = np.full((rays, 2), np.nan)
         self.heading_beams[measured] = points
         self.history.append((self.ticks / PHYSICS_HZ, points))
@@ -301,12 +366,22 @@ class IsaacEpisode:
     def _wheel_angles(self):
         return self.robot.get_joint_positions()[self.wheels]
 
+    # Route projection and the policy's sub-goal use this pose. In ROS mode the
+    # truth argument belongs only to the caller's independent scoring path.
     def _guidance(self, truth):
+        if getattr(self, "pose_source", None) == "ros-odom":
+            if self.ros_odom is None:
+                raise RuntimeError("ROS guidance requires the native odometry subscriber")
+            # The graph clock counts physics ticks across resets. The episode
+            # counter returns to zero and cannot identify an incoming ROS sample.
+            return self.ros_odom.read(self.world.current_time_step_index)
         if self.odometry is not None:
             return self.odometry.pose.copy()
         return np.array([truth[0], truth[1], truth[3]])
 
     def _observation(self, guidance):
+        # Keep world pose, pedestrian identities and termination measurements outside the network
+        # inputs.
         return {"lidar": temporal_raster(self.history),
                 "goal": goal_input(guidance, self.sub_goal)}
 
@@ -331,6 +406,12 @@ class IsaacEpisode:
         self.route = np.asarray(route)
         self.waypoint = 1
         self.route_progress = RouteProgress(self.route) if self.navigation is not None else None
+        # A separate projection for the heading reward prevents a topic error
+        # from changing the score assigned to an identical physical trajectory.
+        self.reward_progress = (RouteProgress(self.route) if self.ros_odom is not None
+                                and self.navigation is not None else None)
+        # The terminal target stays fixed even as the shorter lookahead point moves along the
+        # polyline.
         self.goal = self.route[-1, :2]
 
     def reset(self, *, seed=None, goal_offset=None, route=None, crowd_seed=None):
@@ -338,9 +419,13 @@ class IsaacEpisode:
         position, orientation = self.spawn, self.orientation
         if self.navigation is not None:
             if route is None:
+                # Draw robot and crowd plans from separate random streams. A recorded route also
+                # lets a caller skip sampling entirely.
                 self.navigation.seed("robot_train", rng.integers(2**31 - 1))
                 route = self.navigation.robot_route("robot_train", self._clear_endpoint, self.held_out_pairs)
             position = np.array(route[0], dtype=np.float32)
+            # A route vertex is on the walking surface. Lift the chassis origin to its authored
+            # height.
             position[2] += self.spawn[2]
             delta = route[1, :2] - route[0, :2]
             half_yaw = math.atan2(delta[1], delta[0]) / 2
@@ -367,6 +452,8 @@ class IsaacEpisode:
     def _settle(self, position, orientation):
         """Place the robot at rest, settle 30 ticks with a static crowd, take one scan."""
         self._drive(0, 0)
+        # Clear articulation state as well as root velocity. Reusing the last wheel speeds would
+        # leak motion into the next initial observation.
         self.robot.set_world_pose(position, orientation)
         self.robot.set_linear_velocity(np.zeros(3))
         self.robot.set_angular_velocity(np.zeros(3))
@@ -378,6 +465,8 @@ class IsaacEpisode:
             self.calibration = self._calibrate()
             # Repeat normal placement after calibration, including the first reset.
             return self._settle(position, orientation)
+        # Discard the settling period and its contacts. The first observation contains one scan at
+        # episode time zero.
         self.ticks = self.steps = 0
         self.history.clear()
         self.clearance = math.inf
@@ -385,7 +474,7 @@ class IsaacEpisode:
         self.contact_body = None
         # Align once at the commanded spawn, never re-anchor at a target switch.
         self.odometry = None
-        if self.pose_source != "ground-truth":
+        if self.pose_source in ("wheel-imu", "wheel"):
             initial = (position, orientation, self._wheel_angles(), WHEEL_RADIUS, WHEEL_SEPARATION)
             if self.pose_source == "wheel-imu":
                 self.odometry = FusedOdometry(*initial, 1 / PHYSICS_HZ,
@@ -397,6 +486,8 @@ class IsaacEpisode:
         guidance = self._guidance(pose)
         if self.route_progress is not None:
             self.route_progress.update(guidance[:2])
+        if self.reward_progress is not None:
+            self.reward_progress.update(pose[:2])
         self.distance = float(np.linalg.norm(pose[:2] - self.goal))
         self._scan()
         return self._observation(guidance), {"goal_world_xy": self.goal.copy(), "pose": pose, "guidance_xyyaw": guidance,
@@ -406,6 +497,8 @@ class IsaacEpisode:
         """Restore a frozen round state exactly, then apply the reset warm-up."""
         if self.navigation is None:
             raise RuntimeError("Sequential rounds need the populated navigation backend")
+        # The manifest already contains the walking state. Sampling again here would change the
+        # comparison between policies.
         self.pedestrians.restore(crowd_state, continuation_seed, continuations)
         self._use_route(route)
         return self._settle(np.array(robot_start["position"], dtype=np.float32),
@@ -416,11 +509,15 @@ class IsaacEpisode:
         if self.navigation is None:
             raise RuntimeError("Sequential targets need the populated navigation backend")
         self._use_route(route)
+        # Only this leg's deadline restarts. The scan clock still measures time from the beginning
+        # of the round.
         self.steps = 0
         self.done = False
         pose = self._pose()
         guidance = self._guidance(pose)
         self.route_progress.update(guidance[:2])
+        if self.reward_progress is not None:
+            self.reward_progress.update(pose[:2])
         # Re-initialize the Eq. 2 potential so a target switch adds no progress reward.
         self.distance = float(np.linalg.norm(pose[:2] - self.goal))
         return self._observation(guidance), {"goal_world_xy": self.goal.copy(), "pose": pose, "guidance_xyyaw": guidance,
@@ -448,12 +545,16 @@ class IsaacEpisode:
         action = np.asarray(action, dtype=float)
         if action.shape != (2,) or not np.isfinite(action).all() or np.any(abs(action) > 1):
             raise ValueError("Expected two finite normalized actions in [-1, 1]")
-        linear = LINEAR_LIMIT * (1 + action[0]) / 2
-        angular = ANGULAR_LIMIT * action[1]
+        # Components are already clipped by the caller. A zero first component means 0.25 m/s. Use
+        # −1 to request a stop.
+        linear = LINEAR_LIMIT * (1 + action[0]) / 2  # m/s, forward only
+        angular = ANGULAR_LIMIT * action[1]  # rad/s, positive for a left turn
         self.contact = False
         self.contact_body = None
         # Retain clearance and heading beams until the next real sweep.
         self._drive(linear, angular)
+        # Stage each pedestrian target before advancing PhysX. Sample odometry after motion and take
+        # the new sweep on the sixth tick.
         for _ in range(ACTION_TICKS):
             if self.pedestrians is not None:
                 self.pedestrians.step(1 / PHYSICS_HZ)
@@ -469,10 +570,17 @@ class IsaacEpisode:
         pose = self._pose()
         distance = float(np.linalg.norm(pose[:2] - self.goal))
         guidance = self._guidance(pose)
+        # Compute the next sub-goal before scoring the heading and building the returned
+        # observation. Progress instead measures change in true distance to the fixed destination.
         self._advance_waypoint(guidance)
+        if self.reward_progress is not None:
+            self.reward_progress.update(pose[:2])
+            reward_goal = self.reward_progress.sub_goal
+        else:
+            reward_goal = self.sub_goal
         parts, collision, success, deadline = reward_outcome(
             self.distance, distance, self.clearance, angular, self.contact, self.steps >= self.max_steps,
-            heading_reward(local_goal((pose[0], pose[1], pose[3]), self.sub_goal), self.heading_beams),
+            heading_reward(local_goal((pose[0], pose[1], pose[3]), reward_goal), self.heading_beams),
         )
         self.distance = distance
         # The Meng deadline is part of the task. Retain the historical fixture's
@@ -482,18 +590,26 @@ class IsaacEpisode:
         self.done = terminated or truncated
         if self.done:
             self._drive(0, 0)
+        # This diagnostic dictionary goes to the monitor and evaluator. SB3 supplies only the
+        # observation dictionary to the policy.
         info = {"pose": pose, "guidance_xyyaw": guidance, "time_s": self.ticks / PHYSICS_HZ, "collision": collision,
                 "contact": self.contact, "contact_body": self.contact_body, "is_success": success,
                 "timeout": deadline, "reward_components": parts,
                 "clearance_m": self.clearance, "history_scans": len(self.history),
                 "scan_time_s": self.history[-1][0]}
+        if self.ros_odom is not None:
+            info["ros_odom"] = self.ros_odom.diagnostics()
+            info["reward_sub_goal"] = reward_goal.copy()
         if isinstance(self.odometry, FusedOdometry):
             info["fusion"] = self.odometry.diagnostics.copy()
         return self._observation(guidance), sum(parts.values()), terminated, truncated, info
 
     def close(self):
         self._drive(0, 0)
+        # Release callbacks before clearing the world and removing the temporary USD overlay.
         self.contact_subscription = None
+        if self.ros_odom is not None:
+            self.ros_odom.close()
         if self.imu is not None:
             self.imu.reset()
         self.world.stop()

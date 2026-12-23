@@ -11,6 +11,8 @@ from drl_baseline.meng_lidar import A1_PROFILE, A2_PROFILE, HOKUYO_PROFILE, SCAN
 from drl_baseline.observations import HISTORY_FRAMES, temporal_raster
 
 
+# Replace the world and raycaster only. Use the actual scan, raster, reward and termination logic to
+# test a trace of distances indexed by physics tick.
 class ClearanceTests(unittest.TestCase):
     def make_episode(self, hits_by_tick):
         episode = IsaacEpisode.__new__(IsaacEpisode)
@@ -145,6 +147,8 @@ class ScanFrameTests(unittest.TestCase):
         np.testing.assert_allclose(episode.history[-1][1], [(0.96, 0.0)], atol=1e-9)
 
 
+# Keep NaNs in their original beam slots. A compacted array could accidentally merge two different
+# six-ray groups.
 class HeadingRewardTests(unittest.TestCase):
     def test_nearest_beam_in_group_wins(self):
         beams = np.full((6, 2), np.nan)
@@ -166,6 +170,8 @@ class HeadingRewardTests(unittest.TestCase):
         self.assertAlmostEqual(heading_reward((1, 0), beams), 0.6 * math.pi / 6)
 
 
+# Inspect saved USD attributes directly. This checks the authored RTX profile independently of the
+# PhysX tests above.
 def test_authored_rtx_scan_rates():
     scene = Path(__file__).resolve().parents[3] / (
         "Isaac/pharmarobot-main/simulator/bringup/TurtleBot4/turtlebot4_hospital.usda"

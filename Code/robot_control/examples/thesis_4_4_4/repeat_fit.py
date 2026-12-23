@@ -19,6 +19,8 @@ from ppo_1024.experiment import (
 def repeat(backend, panel, output):
     """Use only the frozen routes and walks to recreate the training problem."""
     backend.held_out_pairs = list(held_out_pairs(panel))
+    # Supply the stored paths, never the stored policy weights. A different first sampled command
+    # should stop the comparison immediately.
     paths = TrainingPaths(backend, output, STEPS, SEED, DATA)
     env = Monitor(Hospital(backend, paths), filename=str(output / "episodes"))
     schedule = StepLearningRate(STEPS)
@@ -28,12 +30,16 @@ def repeat(backend, panel, output):
                     policy_kwargs=dict(features_extractor_class=MengFigure2Features,
                                        normalize_images=False, net_arch=dict(pi=[256], vf=[128])),
                     **{k: v for k, v in MENG_PPO.items() if k != "total_timesteps"}, verbose=1)
+        # Compare effective SB3 defaults as well as the settings passed explicitly in the
+        # constructor.
         check(effective_config(model, schedule) == read("effective-config.json"), "PPO settings differ")
         model.learn(total_timesteps=STEPS, callback=checks)
         paths.close(complete=True)
         save(output / "updates.json", checks.updates)
         expected = read("updates.json")
         check(len(checks.updates) == len(expected) == 2, "Update count")
+        # Require equality after each update to detect an intermediate difference even if the final
+        # actions happen to agree.
         for actual, ref in zip(checks.updates, expected):
             check(actual["actions"] == ref["step"] and actual["parameters_sha256"] == ref["after"]
                   and actual["metrics"] == ref["metrics"], f"Different update at {ref['step']}")
@@ -45,6 +51,8 @@ def repeat(backend, panel, output):
         restored = PPO.load(checkpoint, device="cpu")
         actions = restored.predict(checks.inputs, deterministic=True)[0]
         check(np.array_equal(actions, read("weights.json")["actions"][-1]), "Reloaded commands differ")
+        # Some ZIP metadata depends on the run. Compare the learned tensors, optimiser moments and
+        # PyTorch variables member by member.
         with zipfile.ZipFile(checkpoint) as result, zipfile.ZipFile(DATA / checkpoint.name) as reference:
             for name in ("policy.pth", "policy.optimizer.pth", "pytorch_variables.pth"):
                 check(result.read(name) == reference.read(name), f"Checkpoint member differs: {name}")

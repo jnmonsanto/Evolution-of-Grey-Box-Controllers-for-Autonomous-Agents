@@ -7,6 +7,8 @@ import numpy as np
 from .odometry import WheelOdometry
 
 
+# This optional drift experiment runs at the physics rate. Read and normalise a scalar-first
+# attitude before deriving a planar turn.
 def imu_quaternion(reading):
     q = np.array([reading.orientation_w, reading.orientation_x,
                   reading.orientation_y, reading.orientation_z], dtype=float)
@@ -47,6 +49,8 @@ def stationary_rates(samples, dt):
         raise RuntimeError("Incomplete stationary IMU window")
     if not np.allclose(np.diff(rows[:, 0]), dt, rtol=.05, atol=0):
         raise RuntimeError("Missing stationary IMU tick")
+    # Unwrap across the ±π seam before testing for actual wheel movement during the stopped
+    # interval.
     if np.ptp(np.unwrap(rows[:, 5:], axis=0), axis=0).max() > .01:
         raise RuntimeError("Wheel movement during IMU calibration")
     q = rows[:, 1:5]
@@ -55,6 +59,8 @@ def stationary_rates(samples, dt):
         raise RuntimeError("Invalid stationary IMU quaternion")
     q = q / norms[:, None]
     rates = np.array([interval_gyro(a, b, dt) for a, b in zip(q, q[1:])])
+    # Test both instantaneous rate and accumulated motion. A slow continuous turn can pass the rate
+    # check alone.
     if np.max(np.abs(rates)) > .05 or np.ptp(np.cumsum(rates) * dt) > .005:
         raise RuntimeError("Rotation during IMU calibration")
     return rates
@@ -95,6 +101,8 @@ class FusedOdometry(WheelOdometry):
         self.heading_offset = self.pose[2] - planar_heading(self.previous_q)
         self.initial_rate = self.last_rate
         self.attitude_rng = np.random.default_rng([seed, 2])
+        # Convert the correction time constant to a per-tick weight, retaining precision for short
+        # steps.
         self.heading_gain = -math.expm1(-dt / self.HEADING_TIME_CONSTANT_S)
         self.samples = 0
         self.diagnostics = {}
@@ -107,6 +115,8 @@ class FusedOdometry(WheelOdometry):
         The 0.025 m/s scale is provisional (5% of the simulator speed limit).
         """
         predicted = self.speed + accel * self.dt
+        # Wheel input is distance in metres per tick. Compare speeds in m/s before converting back
+        # to a displacement.
         residual = wheel / self.dt - predicted
         weight = .005 + .795 / (1. + (residual / .025)**2)
         return (predicted + weight * residual) * self.dt, weight
@@ -142,6 +152,8 @@ class FusedOdometry(WheelOdometry):
         relative_heading = (self.heading_offset + planar_heading(current)
                             + (self.last_rate - self.initial_rate) * self.dt
                             + self.attitude_rng.normal(0., self.ATTITUDE_STD_RAD))
+        # Choose the shortest signed correction across the ±π boundary, even when the two headings
+        # have opposite signs.
         innovation = math.remainder(relative_heading - (self.pose[2] + turn), math.tau)
         correction = self.heading_gain * innovation
         turn += correction
@@ -151,6 +163,8 @@ class FusedOdometry(WheelOdometry):
         self.pose[2] = math.remainder(self.pose[2] + turn, 2*math.pi)
         self.speed = forward / self.dt
         self.samples += 1
+        # Expose the most recent tick for diagnosis. The cumulative counter lets tests detect missed
+        # ticks between decisions.
         self.diagnostics = dict(imu_ticks=self.samples, gyro_bias_rad_s=self.gyro_bias,
                                 gyro_rad_s=float(gyro), accel_m_s2=float(accel),
                                 turn_rad=float(turn), heading_correction_rad=float(correction),

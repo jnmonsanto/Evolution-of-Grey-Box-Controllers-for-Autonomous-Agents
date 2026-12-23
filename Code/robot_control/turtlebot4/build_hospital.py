@@ -22,6 +22,8 @@ LIDAR = f"{BASE}/shell_link/rplidar_link/Scan"
 PREFIX = "/turtlebot4"
 
 
+# These four graphs serve the interactive ROS workflow. The headless episode masks the same graph
+# paths in its temporary USD layer and controls physics directly.
 def add_graphs():
     import omni.graph.core as og
 
@@ -31,6 +33,7 @@ def add_graphs():
     tick = ("Tick", "omni.graph.action.OnPlaybackTick")
 
     def graph(name, nodes, config, connections):
+        # Bind every ROS node in the graph to one context using the operator's ROS domain.
         publishers_and_subscribers = [node for node, kind in nodes if kind.startswith(ros)]
         nodes = [*nodes, ("Context", ros + "ROS2Context")]
         config = [*config, ("Context.inputs:useDomainIDEnvVar", True)]
@@ -43,6 +46,8 @@ def add_graphs():
             {keys.CREATE_NODES: nodes, keys.SET_VALUES: config, keys.CONNECT: connections},
         )
 
+    # Use the same wheel radius, axle spacing and left/right ordering as IsaacEpisode._drive(). A
+    # Twist supplies forward speed and yaw rate.
     graph("Drive", [
         tick, ("Twist", ros + "ROS2SubscribeTwist"),
         ("Linear", "omni.graph.nodes.BreakVector3"),
@@ -66,6 +71,8 @@ def add_graphs():
         ("Differential.outputs:velocityCommand", "Wheels.inputs:velocityCommand"),
     ])
 
+    # Derive odometry and the odom-to-base transform from one chassis state and simulation clock to
+    # keep their timestamps comparable.
     graph("State", [
         tick, ("Time", core + "IsaacReadSimulationTime"),
         ("Clock", ros + "ROS2PublishClock"), ("Compute", core + "IsaacComputeOdometry"),
@@ -93,6 +100,8 @@ def add_graphs():
         ("Compute.outputs:angularVelocity", "Odom.inputs:angularVelocity"),
     ])
 
+    # RGB, depth and calibration share the camera render product. The RTX laser uses its own product
+    # and frame.
     for name, prim, resolution, publishers in (
         ("Camera", CAMERA, (640, 480), [
             ("Color", "ROS2CameraHelper", "rgb", "rgb", "turtlebot4_camera_optical"),
@@ -134,6 +143,8 @@ def add_overview_camera(stage):
     target = origin + Gf.Vec3d(0, 0, 0.13)
     view = Gf.Matrix4d().SetLookAt(position, target, Gf.Vec3d(0, 0, 1))
     camera = UsdGeom.Camera.Define(stage, "/root/TurtleBot4Overview")
+    # SetLookAt returns a viewing transformation. A camera prim needs its inverse to give its
+    # position and orientation in the world.
     camera.AddTransformOp().Set(view.GetInverse())
     camera.CreateFocalLengthAttr(14.0)
     camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 500.0))
@@ -160,6 +171,8 @@ def export_embedded_scene(stage, hospital, output, lidar_asset=None):
     flattened = composed.Flatten(addSourceFileComment=False)
     flattened.customLayerData = stage.GetRootLayer().customLayerData
     environment = flattened.GetPrimAtPath("/root/hospital")
+    # Keep the hospital external to avoid duplicating its assets. Resolve its relative path from the
+    # saved scene's directory.
     environment.referenceList.prependedItems = [
         Sdf.Reference(os.path.relpath(hospital, output.parent), Sdf.Path("/World/hospital")),
     ]
@@ -182,6 +195,7 @@ def build_hospital(output):
     stage.SetDefaultPrim(root.GetPrim())
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    # Use metres, a vertical Z axis and the same 60 Hz time base as the headless episode.
     stage.SetTimeCodesPerSecond(60)
     physics = UsdPhysics.Scene.Define(stage, "/PhysicsScene")
     physics.CreateGravityDirectionAttr(Gf.Vec3f(0, 0, -1))
@@ -210,6 +224,8 @@ def build_hospital(output):
     )
     if not success or not lidar:
         raise RuntimeError("Could not author the Isaac 2D RTX LiDAR")
+    # A sweep has 360 directions. At 10 sweeps per second the firing and report rates are 3,600 per
+    # second, distinct from the scan rate.
     for attribute, value in (
         ("Core:nearRangeM", NEAR_M), ("Core:farRangeM", FAR_M),
         ("Core:scanRateBaseHz", SCAN_HZ), ("tickRate", float(SCAN_HZ)),
@@ -235,6 +251,8 @@ def main():
     parser.add_argument("--output", type=Path, default=TB4 / "turtlebot4_hospital.usda")
     parser.add_argument("--portable-root", type=Path, required=True)
     args = parser.parse_args()
+    # Build a separate candidate for review. Existing scenes may already be referenced by locked
+    # evaluation manifests.
     if args.output.exists():
         parser.error(f"Refusing to overwrite {args.output}; choose a new output path")
     app = SimulationApp({

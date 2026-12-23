@@ -11,6 +11,8 @@ from .odometry import ros_goal_input
 from .observations import HISTORY_FRAMES, HISTORY_SECONDS, scan_points, temporal_raster
 
 
+# Use message time for sensor alignment. Wall time below only limits how long the diagnostic
+# listens.
 def stamp_seconds(message):
     stamp = message.header.stamp
     return stamp.sec + stamp.nanosec * 1e-9
@@ -47,6 +49,8 @@ def main():
         nonlocal clock_reversals
         stamp = stamp_seconds(msg)
         scan_frames.add(msg.header.frame_id)
+        # A timeline rewind starts a new history. Comparing stamps across resets would create
+        # artificial gaps and skew.
         if scan_stamps and stamp < scan_stamps[-1]:
             history.clear()
             scan_stamps.clear()
@@ -54,6 +58,8 @@ def main():
             clock_reversals += 1
         if not scan_stamps or stamp > scan_stamps[-1]:
             scan_stamps.append(stamp)
+            # This timing probe leaves points in the laser frame. The headless policy applies the
+            # mount transform in IsaacEpisode._scan().
             points = scan_points(msg.ranges, msg.angle_min, msg.angle_increment,
                                  msg.range_min, msg.range_max)
             history.append((stamp, points))
@@ -62,6 +68,8 @@ def main():
 
     def on_odom(msg):
         nonlocal latest_goal
+        # The optional example waypoint is already in the odometry frame. It has no connection to a
+        # sampled training route.
         if args.goal_odom:
             latest_goal = ros_goal_input(msg, args.goal_odom, args.odom_frame, args.base_frame).tolist()
         odom_frames.add((msg.header.frame_id, msg.child_frame_id))
@@ -82,6 +90,8 @@ def main():
     gaps = np.diff(scan_stamps)
     skew = None
     if scan_stamps and odom_stamps:
+        # Report the nearest odometry timestamp for the latest sweep. This single comparison cannot
+        # certify synchronisation of the full stream.
         skew = min(abs(scan_stamps[-1] - stamp) for stamp in odom_stamps)
     window = sum(stamp >= history[-1][0] - HISTORY_SECONDS - 1e-9
                  for stamp, _ in history)

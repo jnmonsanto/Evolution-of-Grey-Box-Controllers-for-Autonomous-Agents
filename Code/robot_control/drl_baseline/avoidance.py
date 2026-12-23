@@ -7,6 +7,8 @@ import numpy as np
 from .hospital_navigation import CROWD_RADIUS
 from .sequential import route_follow_policy
 
+# An optional scripted comparison for estimated odometry only. It receives individual scan points
+# and never modifies a PPO prediction or reward.
 DT = .1
 HORIZON = 3.0
 TIMES = np.arange(1, round(HORIZON / DT) + 1) * DT
@@ -16,6 +18,8 @@ def centres(points):
     """Fit the known simulated capsule radius to contiguous scan arcs, including partial ones."""
     if len(points) < 4:
         return np.empty((0, 2))
+    # Treat the sweep as circular so a pedestrian straddling the first and last ray can form a
+    # single cluster.
     breaks = np.flatnonzero(np.sum((points - np.roll(points, 1, axis=0))**2, axis=1) > .14**2)
     if not len(breaks):
         breaks = np.array([len(points)-1])
@@ -36,6 +40,8 @@ def centres(points):
                 continue
             midpoint = (arc[0] + arc[-1]) * .5
             normal = np.array([-u[1], u[0]]) / width
+            # The two endpoints form a chord of a circle. Select the possible centre farther from
+            # the base origin and check all intervening points.
             depth = math.sqrt(max(0., CROWD_RADIUS**2 - .25 * width**2))
             centre = midpoint + math.copysign(depth, normal @ midpoint) * normal
             error = np.sum((arc-centre)**2, axis=1) - CROWD_RADIUS**2
@@ -46,6 +52,8 @@ def centres(points):
     return np.array(found).reshape(-1, 2)
 
 
+# Store centres in the odometry frame so the robot's own rotation does not appear as pedestrian
+# motion.
 @dataclass
 class Track:
     centre: np.ndarray
@@ -68,6 +76,8 @@ def associate(tracks, detections, stamp):
             if distance <= 1.65 * dt + .015 and math.dist(p, t.centre) <= 1.7 * dt + .015:
                 pairs.append((distance, i, j))
     used, assigned = set(), set()
+    # Accept the smallest prediction errors first. Each previous track and each new observation can
+    # be used once.
     for _, i, j in sorted(pairs):
         if i in used or j in assigned:
             continue
@@ -95,6 +105,7 @@ class Avoidance:
         self.choice = 'base'
 
     def __call__(self, observation, points, pose, stamp):
+        # A clock reset or a missing scan invalidates velocities carried from a different sequence.
         if self.last is None or stamp <= self.last or stamp - self.last > DT + 1e-6:
             self.tracks.clear()
             self.side = 0
@@ -108,6 +119,8 @@ class Avoidance:
         if not moving:
             self.side = 0
             return base
+        # Forecast relative to the robot's current axes. Each candidate path uses these same axes
+        # for all 30 future samples.
         local = (np.array([t.predicted(stamp) for t in moving]) - pose[:2]) @ rot.T
         velocity = np.array([t.velocity for t in moving]) @ rot.T
         future = local + TIMES[:, None, None] * velocity
@@ -146,6 +159,8 @@ class Avoidance:
         speed[turn] *= abs(targets[turn, None] - yaw[turn]) < .40
         paths = np.cumsum(speed[:, :, None] * DT * np.stack((np.cos(yaw), np.sin(yaw)), axis=2), axis=1)
         paths = np.concatenate((paths, np.zeros((1, len(TIMES), 2))))
+        # Broadcast over candidate, time, pedestrian and XY axes. Each candidate is judged by its
+        # closest approach.
         delta = paths[:, :, None, :] - future[None, :, :, :]
         gaps = np.sqrt(np.min(np.einsum('ijkl,ijkl->ijk', delta, delta), axis=(1, 2)))
 
@@ -159,6 +174,8 @@ class Avoidance:
             static = np.sqrt(np.min(np.einsum('ijkl,ijkl->ijk', disp, disp), axis=(1, 2)))
         toward = paths[:, -1] @ np.array([math.cos(heading), math.sin(heading)])
         switching = np.r_[(np.sign(targets) * self.side < 0), False]
+        # Reward route progress and separation while discouraging frequent side switches. These
+        # hand-tuned preferences are independent of the four PPO reward terms.
         score = (np.minimum(gaps, .96) + .08 * toward - .045 * switching
                  - 6. * np.maximum(.74-gaps, 0.) - 7. * np.maximum(.42-static, 0.))
         # Prefer yielding to a crossing when the stationary footprint is clear.
@@ -173,4 +190,6 @@ class Avoidance:
         angle = targets[index]
         self.side = np.sign(angle)
         self.choice = 'left' if angle > .05 else 'right' if angle < -.05 else 'forward'
+        # Invert the environment's speed scaling. Only the first command is executed before
+        # reconsidering the next scan.
         return [float(4*speed[index, 0] - 1), float(np.clip(angle*4., -1, 1))]

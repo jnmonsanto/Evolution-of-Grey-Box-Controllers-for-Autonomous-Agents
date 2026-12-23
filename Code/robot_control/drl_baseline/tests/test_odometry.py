@@ -8,6 +8,8 @@ from drl_baseline.isaac_episode import IsaacEpisode
 from drl_baseline.odometry import WheelOdometry, ros_goal_input
 
 
+# Exercise estimated and native guidance separately. Only the simulator pose determines true
+# progress and arrival.
 class OdometryTests(unittest.TestCase):
     def make(self):
         return WheelOdometry([1, 2], [1, 0, 0, 0], [0, 0], 1, 2)
@@ -42,6 +44,8 @@ class OdometryTests(unittest.TestCase):
         odom.update([1-a, 1+a])
         np.testing.assert_allclose(odom.pose, [1, 3, a])
 
+    # Switching to a new route must not remove drift by resetting the estimated pose to ground
+    # truth.
     def test_estimate_survives_target_switch_and_truth_disagreement(self):
         e = IsaacEpisode.__new__(IsaacEpisode)
         e.navigation = True

@@ -13,6 +13,8 @@ def align_bumper_visual(model_path: Path) -> None:
     layer = Sdf.Layer.FindOrOpen(str(model_path.parent / "payloads" / "base.usda"))
     paths = []
     layer.Traverse(Sdf.Path.absoluteRootPath, paths.append)
+    # Require exactly one matching visual. The correction rotates the render mesh only, preserving
+    # the bumper collision shape.
     visual_path, = (
         path for path in paths
         if path.IsPrimPath() and path.name == "bumper_visual" and path.GetParentPath().name == "bumper"
@@ -42,6 +44,8 @@ def main():
         manager.set_extension_enabled_immediate("isaacsim.asset.importer.urdf", True)
         from isaacsim.asset.importer.urdf import URDFImporter, URDFImporterConfig
 
+        # Leave the base free to move. A velocity drive with zero position stiffness lets each wheel
+        # rotate continuously under the differential controller.
         wheel_pattern = ".*wheel_joint"
         config = URDFImporterConfig(
             urdf_path=str(args.urdf.resolve()),

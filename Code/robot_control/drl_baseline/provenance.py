@@ -20,6 +20,8 @@ TRAINING_INPUTS = ("scene", "crowd_config", "evaluation_manifest", "validation_m
 SPLIT_INPUTS = {"test": "evaluation_manifest", "validation": "validation_manifest"}
 
 
+# Keep descriptive probes available on hosts missing an optional tool. Formal checks below reject
+# missing required evidence.
 def _run(command, cwd=REPOSITORY):
     try:
         return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=True, timeout=30).stdout
@@ -36,6 +38,8 @@ def source_state(repository=REPOSITORY):
     """Git revision plus every staged, unstaged and untracked path, and package hashes."""
     status = _run(["git", "status", "--porcelain=v1", "--untracked-files=all"], repository)
     changed = [line for line in status.splitlines() if line] if not status.startswith("unavailable") else None
+    # Report repository state separately from package bytes. Moving a checkout leaves module hashes
+    # intact, while even comment edits change them.
     code_changes = None if changed is None else [line for line in changed if "Code/" in line]
     return {
         "commit": _run(["git", "rev-parse", "HEAD"], repository).strip(),
@@ -55,6 +59,8 @@ def isaac_version():
     return None
 
 
+# Record the libraries actually loaded by this interpreter. A requirements file describes intended
+# versions only.
 def runtime_versions():
     versions = {"python": sys.version.split()[0], "platform": platform.platform(), "isaac_sim": isaac_version()}
     for name in ("numpy", "torch", "stable_baselines3", "gymnasium"):
@@ -93,6 +99,8 @@ def evaluator_identity(gpu, device):
     isaac = runtime.pop("isaac_sim")
     platform_name = runtime.pop("platform")
     runtime["isaac_sim"] = isaac["version"] if isaac else None
+    # GPU indices are local to the host. Compare the selected model and driver across processes and
+    # retain the index as context.
     hardware = _run(["nvidia-smi", "-i", str(gpu), "--query-gpu=name,driver_version",
                      "--format=csv,noheader,nounits"]).strip().split(",")
     model, driver = (part.strip() for part in hardware) if len(hardware) == 2 else (None, None)
@@ -125,6 +133,8 @@ def audit_training_routes(path, held_out=None):
                     or not isinstance(row.get("route"), list) or len(row["route"]) < 2):
                 raise ValueError(f"training-routes.jsonl row {number} is malformed or out of order")
             conflict = row["held_out_endpoint_conflict"]
+            # When sealing the run, re-evaluate both orientations from saved endpoints. Reading an
+            # existing record also checks its ordered episode flags.
             if held_out is not None:
                 computed = bool(endpoint_conflict(row["route"][0], row["route"][-1], held_out))
                 if computed != conflict:
@@ -144,6 +154,8 @@ def training_block(environment, splits, journal, output, actions):
     from .evaluation_manifest import held_out_pairs, tour_geometry_sha256
 
     pairs = [pair for manifest, _ in splits.values() for pair in held_out_pairs(manifest)]
+    # Compare independently reconstructed route counts with the trainer's counters before accepting
+    # the split evidence.
     audit = audit_training_routes(output / "training-routes.jsonl", pairs)
     if audit != {"episodes": journal["episodes"], "endpoint_conflicts": 0}:
         raise RuntimeError(f"Training route journal is incomplete or sampled a held-out pair: {audit}")
@@ -154,6 +166,8 @@ def training_block(environment, splits, journal, output, actions):
     journals = {"training-actions.jsonl": {
         "sha256": file_sha256(output / "training-actions.jsonl"), "rows": rows}}
     from .training_paths import INDEX, JOURNAL, read_index
+    # New populated runs also bind the compressed pedestrian journal and its completion index. Older
+    # records can predate path capture.
     if (output / INDEX).exists():
         paths = read_index(output)
         if paths["episodes"] != audit["episodes"] or paths["actions"] != actions:
@@ -185,6 +199,7 @@ def record_checkpoint(output, model, checkpoint, training=None):
         # None for the static fixture, which has no held-out tours and cannot pass the formal gate.
         "training": training,
     })
+    # Publish by rename so a reader cannot open a partially written final record.
     temporary = output / "checkpoint-record.tmp"
     temporary.write_text(json.dumps(evidence, indent=2) + "\n")
     temporary.replace(output / "checkpoint-record.json")
@@ -211,6 +226,8 @@ def verify_checkpoint(checkpoint, seeds):
         return type(value) is int
 
     try:
+        # Start from the exact selected ZIP, then follow its evidence back to the training
+        # configuration, run inputs and split audit.
         record = read("checkpoint-record.json")
         require(record.get("schema") == CHECKPOINT_SCHEMA,
                 f"expected {CHECKPOINT_SCHEMA}; older records cannot enter formal evaluation")
@@ -226,12 +243,16 @@ def verify_checkpoint(checkpoint, seeds):
                     f"{name} changed after the checkpoint was recorded")
         parameters, config, provenance = (read(name) for name in LINKED_FILES[:3])
 
+        # A checkpoint from the short demonstration can load correctly while still being ineligible
+        # for formal scoring.
         actions, seed = MENG_PPO["total_timesteps"], record.get("seed")
         require(integer(seed) and seed in seeds, "seed is not one of the Meng seeds")
         require(integer(record.get("actions")) and record["actions"] == actions,
                 "checkpoint is not the final full-budget policy")
         require(integer(config.get("seed")) and integer(parameters.get("seed"))
                 and config["seed"] == parameters["seed"] == seed, "seed differs between training files")
+        # This checks the shared recipe keys and learning-rate schedule. The recorded GAE,
+        # clipping, network layout and periodic save interval are outside this comparison.
         require(parameters.get("meng") is True and parameters.get("steps") == actions
                 and parameters.get("episode_max_steps") == 600 and config.get("algorithm") == "PPO"
                 and all(config.get(key) == value for key, value in MENG_PPO.items() if key != "total_timesteps")
@@ -244,6 +265,8 @@ def verify_checkpoint(checkpoint, seeds):
                 "training source was not a clean revision")
         require(isinstance(source.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", source["commit"]),
                 "training commit is not a full Git object id")
+        # Require an identifiable training revision and package. Report later evaluator edits
+        # independently through changed_modules().
         package = source.get("package_sha256")
         require(isinstance(package, dict) and REQUIRED_MODULES <= set(package)
                 and all(map(is_sha256, package.values())), "training package hashes are incomplete")
@@ -269,6 +292,8 @@ def verify_checkpoint(checkpoint, seeds):
                 and integer(environment.get("crowd_count")) and environment["crowd_count"] >= 0
                 and environment["crowd_count"] == parameters.get("crowd_count"),
                 "training environment disagrees with the recorded inputs")
+        # Each split records three distinct identities. Raw file bytes cover storage, the manifest
+        # covers the complete scenario, and geometry isolates the robot route for density variants.
         splits = training["splits"]
         require(isinstance(splits, dict) and set(splits) == set(SPLIT_INPUTS), "training splits are incomplete")
         for name, label in SPLIT_INPUTS.items():
@@ -290,6 +315,8 @@ def verify_checkpoint(checkpoint, seeds):
         journal = training["journals"]
         from .training_paths import INDEX, JOURNAL, read_index
         required = {"training-actions.jsonl"}
+        # Use the training package to decide whether an indexed walking journal is required, even if
+        # the evaluator is newer.
         if "training_paths.py" in package or JOURNAL in journal:
             index = read_index(folder)
             require(index["actions"] == actions and index["seed"] == seed
@@ -298,6 +325,8 @@ def verify_checkpoint(checkpoint, seeds):
                                                  "index_sha256": file_sha256(folder / INDEX)},
                     "training paths do not match the checkpoint")
             required.add(JOURNAL)
+        # The action log was read when training_block ran. This later check only inspects the
+        # stored count and digest format. It cannot detect a truncated copy of that log.
         require(isinstance(journal, dict) and set(journal) == required
                 and isinstance(journal["training-actions.jsonl"], dict)
                 and is_sha256(journal["training-actions.jsonl"].get("sha256"))
@@ -329,6 +358,8 @@ def evaluation_scope(record, manifest, environment, changed=()):
              "training_crowd_count": trained["crowd_count"],
              "evaluation_crowd_count": environment["crowd_count"],
              "modules_changed_since_training": list(changed)}
+    # Different scene bytes alone cannot establish that the robot navigated an unseen layout.
+    # Same-scene scoring must match the excluded geometry.
     if environment["scene_sha256"] != trained["scene_sha256"]:
         return {**scope, "relation": "different-scene",
                 "claim": "No endpoint relation to training is claimed; layout novelty needs separate review."}
@@ -341,6 +372,8 @@ def evaluation_scope(record, manifest, environment, changed=()):
             f"This tour is the training-time {other} geometry relabelled as {split}" if other else
             "This tour was not excluded during the checkpoint's training; "
             "copy a training-time split with --tour-template")
+    # A copied tour can preserve all endpoints and waypoints while changing the crowd. Label that
+    # case explicitly in the summary.
     exact = manifest["sha256"] == training["splits"][split]["manifest_sha256"]
     return {**scope, "relation": "training-time-split" if exact else "same-geometry-condition-variant",
             "claim": f"Start/goal pairs were excluded from training ({training['holdout']['rule']}); "

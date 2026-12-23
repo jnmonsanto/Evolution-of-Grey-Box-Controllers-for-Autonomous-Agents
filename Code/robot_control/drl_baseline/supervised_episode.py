@@ -9,6 +9,8 @@ import time
 from turtlebot4.control import finite, publish_for
 from .probe_ros import stamp_seconds
 
+# Each row gives a name, linear m/s, angular rad/s and duration in simulated seconds. Motion
+# requires the explicit move option and a manually reset scene.
 PHASES = (
     ("initial_rest", 0.0, 0.0, 2.0),
     ("forward", 0.10, 0.0, 1.0),
@@ -26,6 +28,8 @@ def phase_report(scans, odom_by_stamp, odom_stamps, max_skew):
     sorted_scans = sorted(scans)
     skews = []
     for scan in sorted_scans:
+        # The nearest odometry reading lies on one side of the insertion point. Check both even at
+        # the edge of a phase.
         index = bisect_left(odom_stamps, scan)
         nearby = odom_stamps[max(0, index - 1):index + 1]
         if nearby:
@@ -57,6 +61,8 @@ def phase_report(scans, odom_by_stamp, odom_stamps, max_skew):
 
 def command_subscriber_fault(endpoints, matched_count):
     """Require one Twist drive and a DDS match beyond any passive recorders."""
+    # A bag recorder can subscribe without actuating anything. A match with that subscriber alone is
+    # insufficient to start motion.
     drive_endpoints = [endpoint for endpoint in endpoints
                        if endpoint.node_name != "rosbag2_recorder"]
     if len(drive_endpoints) != 1:
@@ -106,6 +112,8 @@ def main():
     command_qos = QoSProfile(depth=1)
 
     def record_stamp(stream, stamp):
+        # Only a new simulation timestamp resets the wall-clock stall timer. Repeated delivery of a
+        # frozen sample must not count as progress.
         previous = latest.get(stream)
         if previous is not None and stamp < previous:
             faults.append(f"{stream} timestamp went backwards during {phase}")
@@ -141,6 +149,8 @@ def main():
             return
         samples[phase]["odom"][stamp] = reading
 
+    # Check frame names and freshness continuously. Discovery can change while a motion phase is
+    # already running.
     def stream_fault():
         if faults:
             return faults[0]
@@ -183,6 +193,8 @@ def main():
             message = Twist()
             message.linear.x = linear
             message.angular.z = angular
+            # Use the simulation clock to measure the commanded phase and a monotonic wall clock to
+            # bound a stalled simulation.
             sim_start = latest["clock"]
             wall_start = time.monotonic()
             next_publish = wall_start
@@ -217,6 +229,8 @@ def main():
         faults.append(str(error))
         status = 2
     finally:
+        # Attempt a final zero Twist after an active test. A disconnected subscriber may never
+        # receive it.
         can_stop = publisher is not None and phase != "discovery"
         phase = "cleanup"
         try:
@@ -226,6 +240,8 @@ def main():
             node.destroy_node()
             rclpy.try_shutdown()
 
+    # Allow a scan near a phase boundary to match a neighbouring phase's odometry. Motion summaries
+    # still use the samples for that phase alone.
     odom_stamps = sorted({stamp for name, window in samples.items()
                           if name != "cleanup" for stamp in window["odom"]})
     reports = {name: phase_report(samples[name]["scan"], samples[name]["odom"],

@@ -1,6 +1,6 @@
 # zero-to-slam
 
-**Scope.** The Nav2 and SLAM demonstration has its own ROS 2 launch sequence. The [TurtleBot 4 PPO baseline](../../../../robot_control/drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using wheel encoders and a calibrated IMU.
+**Scope.** The Nav2 and SLAM demonstration has its own ROS 2 launch sequence. The [TurtleBot 4 PPO baseline](../../../../robot_control/drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using the simulated robot’s `/turtlebot4/odom` messages. Isaac supplies the independent scoring pose.
 
 Containerized ROS2 SLAM and navigation inside Omniverse Isaac Sim
 

@@ -9,6 +9,8 @@ import numpy as np
 from drl_baseline.fused_odometry import FusedOdometry
 
 
+# Synthetic sensor samples share the physics tick clock. Changing quaternion sign must leave the
+# measured heading unchanged.
 def sample(tick, yaw=0., rate=0., accel=0., sign=1):
     return SimpleNamespace(time=tick/60, is_valid=True, angular_velocity_z=rate,
                            linear_acceleration_x=accel, orientation_w=sign*math.cos(yaw/2),
@@ -117,6 +119,7 @@ class SensorTests(unittest.TestCase):
         self.assertLess(abs(a.pose[2]), .01)
         self.assertLess(abs(a.pose[1]), .06)
 
+    # Disagreement should reduce wheel influence without permanently disabling it when grip returns.
     def test_slip_reduces_encoder_weight_and_grip_restores_it(self):
         e = estimator()
         still, normal = e.forward_step(0., 0.)

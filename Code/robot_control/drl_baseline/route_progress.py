@@ -3,9 +3,9 @@
 Meng et al. (2025, §3.1.2) feed "the most recent path points" and compute the
 heading reward from "the sub-goal" without specifying how the point is chosen.
 The 0.5 m lookahead is the adopted Isaac adaptation. The 2 m search window is
-a local implementation choice that limits jumps onto later parts of the path. Only the heading sub-goal uses
-them: the Eq. 2 progress term and the 0.3 m success tolerance stay on the final
-target.
+a local choice that limits jumps onto later parts of the path. The observation
+and heading reward use this sub-goal. The Eq. 2 progress term and the 0.3 m
+success tolerance stay on the final target.
 """
 
 import numpy as np
@@ -25,6 +25,8 @@ class RouteProgress:
             raise ValueError("A route needs nonzero planar length")
         self.points = points
         self.lengths = lengths
+        # Cumulative lengths give each vertex a coordinate along the path. Corners cost no extra
+        # distance.
         self.starts = np.concatenate(([0.0], np.cumsum(lengths)))
         self.total = float(self.starts[-1])
         self.lookahead = lookahead
@@ -41,8 +43,12 @@ class RouteProgress:
             if self.starts[index] > self.progress + self.window:
                 break
             delta = self.points[index + 1] - self.points[index]
+            # Intersect this segment with [previous progress, previous progress + 2 m] before
+            # finding its nearest point. A long segment may cross both ends of the window.
             lower = max(0.0, (self.progress - self.starts[index]) / length)
             upper = min(1.0, (self.progress + self.window - self.starts[index]) / length)
+            # Project by a dot product, then clamp the fraction to that admissible part of the
+            # segment.
             fraction = float(np.clip(
                 np.dot(position - self.points[index], delta) / length**2, lower, upper))
             distance = np.linalg.norm(position - (self.points[index] + fraction * delta))
@@ -55,6 +61,8 @@ class RouteProgress:
 
     def point_at(self, arc):
         arc = float(np.clip(arc, 0.0, self.total))
+        # At a vertex choose the outgoing segment. The last vertex still belongs to the final
+        # segment.
         index = min(int(np.searchsorted(self.starts, arc, side="right")) - 1, len(self.lengths) - 1)
         length = self.lengths[index]
         fraction = 0.0 if length == 0 else (arc - self.starts[index]) / length
@@ -62,4 +70,6 @@ class RouteProgress:
 
     @property
     def sub_goal(self):
+        # The 0.5 m is measured along the path. When off course the robot can be farther than 0.5 m
+        # from this point.
         return self.point_at(self.progress + self.lookahead)

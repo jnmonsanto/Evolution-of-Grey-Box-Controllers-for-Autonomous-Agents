@@ -16,6 +16,8 @@ def main():
     args = parser.parse_args()
     source = args.source.resolve()
     packages = ("turtlebot4_description", "irobot_create_description")
+    # Resolve package macros in a disposable copy. The imported description packages remain
+    # unchanged for provenance.
     with tempfile.TemporaryDirectory(prefix="turtlebot4-xacro-") as temporary:
         root = Path(temporary)
         for package in packages:
@@ -31,6 +33,8 @@ def main():
             mappings={"gazebo": "classic"},
         )
     # Isaac supplies its own physics, controller and sensor plugins.
+    # Isaac supplies physics and wheel actuation, so discard control tags for other simulator
+    # backends.
     for tag in ("gazebo", "ros2_control"):
         for element in list(model.getElementsByTagName(tag)):
             element.parentNode.removeChild(element)
@@ -38,6 +42,8 @@ def main():
         uri = mesh.getAttribute("filename")
         if uri.startswith("package://"):
             relative = uri.removeprefix("package://")
+            # Resolve meshes against the original persistent source, since the expanded URDF
+            # outlives the temporary directory.
             mesh_path = source / relative
             if not mesh_path.is_file():
                 raise FileNotFoundError(mesh_path)

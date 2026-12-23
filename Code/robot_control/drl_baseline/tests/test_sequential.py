@@ -31,6 +31,8 @@ def fixture():
     })
 
 
+# A deterministic simulator stand-in lets each test control endings and faults independently of the
+# policy.
 class Backend:
     """Track physical continuity and inject a deterministic target outcome."""
 
@@ -110,6 +112,8 @@ class TourTests(unittest.TestCase):
         self.assertEqual((result["scheduled"], result["successful"], result["failed"],
                           result["invalidated_round_attempts"]), (100, 100, 0, 1))
 
+    # A scripted command can ignore the scan. Verify input and pedestrian hashes separately from the
+    # robot path.
     def test_observation_and_crowd_digests_see_changes_the_robot_trace_misses(self):
         def digests(**changes):
             first = evaluate(Backend(**changes), lambda _: [0, 0], fixture())[0][0]
@@ -200,6 +204,8 @@ class TourTests(unittest.TestCase):
             self.assertEqual(frozen["generator"]["source_sha256"], template["sha256"])
 
 
+# Each policy contributes one set of rates. Early failures change how many targets were attempted
+# but leave the scheduled count fixed.
 class AggregationTests(unittest.TestCase):
     """Four policy summaries for one condition become per-seed rows and across-seed statistics."""
 

@@ -15,6 +15,8 @@ from drl_baseline.ppo_config import MENG_PPO, StepLearningRate, effective_config
 from drl_baseline.sequential import classify
 from drl_baseline.training_paths import TrainingPaths, read_index
 
+# Two 512-action rollouts exercise the optimiser twice. The single route after reload is an
+# additional integration check.
 STEPS = 1024
 SEED = 10
 CROWD_SEED = 88201
@@ -39,8 +41,12 @@ class Hospital(gym.Env):
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
+        # Use the same two independent episode draws as train.py so a captured run can be compared
+        # from its first reset.
         route_seed, crowd = self.np_random.integers(0, 2**31 - 1, size=2)
         crowd_seed = self.backend.crowd_seed + int(crowd)
+        # SB3 can auto-reset after the last learning action. Exclude that unused observation from
+        # the stored episode count.
         if self.paths.total == STEPS:
             return self.backend.reset(seed=route_seed, crowd_seed=crowd_seed)
         result = self.paths.reset(route_seed, crowd_seed)
@@ -65,6 +71,8 @@ class UpdateCheck(BaseCallback):
         self.before = {}
 
     def _on_rollout_start(self):
+        # A rollout ends before SB3 optimises it. At the start of the next rollout the previous
+        # update is observable.
         if self.before:
             self.measure()
         self.before = {k: v.detach().clone() for k, v in self.model.policy.named_parameters()}
@@ -74,13 +82,18 @@ class UpdateCheck(BaseCallback):
 
     def _on_rollout_end(self):
         if not self.updates:
+            # Keep every 32nd observation from environment zero in rollout one. These 16 inputs
+            # isolate checkpoint loading from simulation changes.
             self.inputs = {k: v[::32, 0].copy()
                            for k, v in self.model.rollout_buffer.observations.items()}
 
+    # There is no subsequent rollout after update two. Measure that last change here.
     def _on_training_end(self):
         self.measure()
 
     def measure(self):
+        # Count changed scalars in the shared network and the two output layers. The digest below
+        # covers every named parameter, including the hidden layers and log standard deviations.
         groups = {"features_extractor": 0, "action_net": 0, "value_net": 0}
         for name, value in self.model.policy.named_parameters():
             if not torch.isfinite(value).all():
@@ -100,6 +113,8 @@ class UpdateCheck(BaseCallback):
 
 
 def validate(backend, model, route, output):
+    # Restart from a held-out diagnostic route with a dedicated crowd seed. Validation actions do
+    # not enter the training buffer.
     obs, _ = backend.reset(route=route, crowd_seed=CROWD_SEED)
     initial = backend.pedestrians.positions.copy()
     if len(initial) != 34:
@@ -118,6 +133,8 @@ def validate(backend, model, route, output):
                 break
         else:
             raise RuntimeError("No terminal outcome by the 600-action deadline")
+    # Compare final positions to the initial snapshot. This is net displacement, so a walker
+    # returning to its start may have travelled farther.
     moved = np.linalg.norm(backend.pedestrians.positions[:, :2] - initial[:, :2], axis=1)
     if not np.any(moved > 0):
         raise RuntimeError("No pedestrian motion observed")
@@ -128,6 +145,8 @@ def validate(backend, model, route, output):
 
 def run(backend, output, replay_training=None):
     route = backend.evaluation_routes[0].copy()
+    # In replay mode restore the geometry and pedestrian walks. The actor still draws its own
+    # actions, which must agree with the recorded commands.
     paths = TrainingPaths(backend, output, STEPS, SEED, replay_training)
     hospital = Hospital(backend, paths)
     env = Monitor(hospital, filename=str(output / "episodes"))
@@ -153,6 +172,8 @@ def run(backend, output, replay_training=None):
             print("TRAINING_REPLAY_MATCH", index["actions"], "actions and two updates", flush=True)
         checkpoint = output / "turtlebot4_ppo.zip"
         model.save(checkpoint)
+        # Compare the trained and restored networks on the same saved batch before allowing the
+        # restored actor to drive in Isaac.
         expected = model.predict(checks.inputs, deterministic=True)[0]
         restored = PPO.load(checkpoint, device="cpu")
         if restored.num_timesteps != STEPS or restored.seed != SEED:

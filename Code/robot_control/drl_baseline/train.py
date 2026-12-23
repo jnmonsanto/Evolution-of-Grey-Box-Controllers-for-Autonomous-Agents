@@ -19,16 +19,22 @@ import time
 from pathlib import Path
 import traceback
 
+# Default assets are resolved from this module so the CLI works across checkouts. Isaac imports stay
+# inside functions until the chosen mode needs a simulator.
 SCENE = (Path(__file__).resolve().parents[2]
          / "Isaac/pharmarobot-main/simulator/bringup/TurtleBot4/turtlebot4_hospital.usda")
 
 
 CROWD_CONFIG = SCENE.parents[2] / "data_generation/config.yaml"
+# One independent policy per seed in the full study (Meng Table 5). A crowd seed changes an episode,
+# not the policy initialisation.
 MENG_SEEDS = (10, 3407, 1337, 2023)
 
 SCENARIOS = Path(__file__).with_name("hospital_scenarios.json")
 
 
+# Legacy fixture only. Each entry is a world-frame displacement from the same spawn. The populated
+# hospital instead uses a complete path and a crowd schedule.
 def read_scenarios(path):
     scenarios = json.loads(path.read_text())
     if set(scenarios) != {"train", "evaluation"}:
@@ -56,6 +62,8 @@ def audit_action(observation):
     return [0.0 if abs(heading) < 0.35 else -1.0, yaw]
 
 
+# Independent diagnostics reset at each route. For the four linked rounds in §4.6.2 follow
+# evaluate_tour() and sequential.run_round().
 def evaluate(backend, args, scenarios):
     if args.mode == "audit":
         predict = audit_action
@@ -74,6 +82,8 @@ def evaluate(backend, args, scenarios):
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for name, offset in scenarios.items():
+            # Select the actual route when the NavMesh is active. The fixture accepts just a
+            # displacement.
             reset = {"route": offset} if backend.navigation else {"goal_offset": offset}
             observation, initial = backend.reset(seed=args.seed, **reset)
             previous = initial["pose"]
@@ -108,9 +118,13 @@ def evaluate(backend, args, scenarios):
         raise RuntimeError("At least one route failed the direct-goal reachability audit")
 
 
+# Five actions are enough to fill the history and force the static fixture's time limit. This check
+# also runs before the legacy training and independent evaluation paths.
 def verify(backend, *, test_room=False):
     import numpy as np
 
+    # A zero normalized action requests forward motion. Check the physical displacement and the
+    # guidance signal independently.
     first, first_info = backend.reset(seed=4)
     observation, reward, terminated, truncated, step = backend.step([0, 0])
     assert observation["lidar"].shape == (1, 80, 80)
@@ -135,6 +149,8 @@ def verify(backend, *, test_room=False):
     np.testing.assert_allclose(initial_step, repeated["pose"], atol=1e-4)
     np.testing.assert_allclose(step["guidance_xyyaw"], repeated["guidance_xyyaw"], atol=1e-4)
     assert not (terminated or truncated), step
+    # After the repeated first command use four zero-speed requests. Check simulation timestamps
+    # even if wall-clock speed varies.
     stamps = [repeated["scan_time_s"]]
     for _ in range(4):
         _, _, terminated, truncated, step = backend.step([-1, 0])
@@ -164,6 +180,8 @@ def verify(backend, *, test_room=False):
             turns.append(dict(true_rad=float(yaw), fused_rad=float(estimate)))
     if test_room:
         backend.reset(seed=4)
+        # Deliberately put the robot near the fixture wall. Direct ticks first exercise the
+        # callback, then a complete action checks the terminal flags.
         position = backend.spawn + np.array((0.50, 0, 0))
         backend.robot.set_world_pose(position, backend.orientation)
         backend._drive(0.5, 0)
@@ -196,6 +214,8 @@ def verify_meng(backend):
     assert len(backend.evaluation_routes) == 25
     counts = []
     attempts = []
+    # A walker may approach the stationary robot. Retain every outcome and look for one unobstructed
+    # five-action horizon for the timing assertions.
     for seed in MENG_SEEDS:
         first, info = backend.reset(seed=seed)
         path = backend.route.copy()
@@ -217,6 +237,8 @@ def verify_meng(backend):
         raise AssertionError(f"No seed completed the stationary horizon test: {attempts}")
 
     assert step["time_s"] == 0.5 and step["history_scans"] == 5, step
+    # Read back the actual kinematic bodies. An updated NumPy trajectory alone cannot prove a
+    # pedestrian moved in the physics scene.
     physics_positions = crowd.rigid_bodies.get_transforms()[crowd.indices, :2]
     np.testing.assert_allclose(physics_positions, crowd.positions[:, :2], atol=1e-4)
     movement = np.linalg.norm(physics_positions - initial[:, :2], axis=1)
@@ -246,6 +268,8 @@ def verify_meng(backend):
                       "stationary_checks": attempts}), flush=True)
 
 
+# Training has three boundaries. Gym converts resets and actions into Isaac calls, SB3 collects and
+# optimises rollouts, and a fresh load checks the saved policy after learning.
 def train(backend, args, scenarios):
     import gymnasium as gym
     import numpy as np
@@ -263,6 +287,8 @@ def train(backend, args, scenarios):
         from .evaluation_manifest import held_out_pairs
         from .training_paths import TrainingPaths
 
+        # Reserve the endpoint pairs of both tours. Keep any existing diagnostic exclusions as well.
+        # Corridor overlap is measured independently.
         splits = (manifest, args.loaded_validation)
         manifest_pairs = [pair for split in splits for pair in held_out_pairs(split)]
         manifest_routes = [target["route"] for split in splits for target in split["targets"]]
@@ -274,6 +300,8 @@ def train(backend, args, scenarios):
         # Closed after learning so the reload check below stays out of the training journals.
         journal = {"open": True, "episodes": 0, "actions": 0}
 
+    # The episode adapter receives clipped actions. SB3 retains the original Gaussian samples for
+    # the likelihood ratios used in PPO updates.
     class NavigationEnv(gym.Env):
         action_space = gym.spaces.Box(-1.0, 1.0, (2,), dtype=np.float32)
         observation_space = gym.spaces.Dict({
@@ -286,9 +314,13 @@ def train(backend, args, scenarios):
             if backend.navigation:
                 nonlocal episode_index
                 episode_index += 1
+                # One Gym seed controls two draws per episode. Giving each simulator stream its own
+                # seed separates route and pedestrian sampling.
                 route_seed, crowd_seed = self.np_random.integers(0, 2**31 - 1, size=2)
                 self.scenario = f"route-{route_seed}"
                 self.episode_crowd_seed = backend.crowd_seed + int(crowd_seed)
+                # A terminal last action can trigger an automatic Gym reset. Exclude it and the
+                # later reload check from the learning evidence.
                 if not journal["open"] or journal["actions"] >= args.steps:
                     return backend.reset(seed=route_seed, crowd_seed=self.episode_crowd_seed)
                 result = paths.reset(route_seed, self.episode_crowd_seed)
@@ -316,6 +348,8 @@ def train(backend, args, scenarios):
             if backend.navigation and journal["open"]:
                 paths.record(action, (observation, reward, terminated, truncated, info))
                 # Preserve the actual guidance and motion for each target, including early stops.
+                # The command was chosen from the preceding observation. Pose, guidance, sub-goal
+                # and reward in this row describe the state after execution.
                 demand = {
                     "episode": episode_index, "action_index": backend.steps,
                     "sim_time_s": info["time_s"], "pose": info["pose"].tolist(),
@@ -327,23 +361,36 @@ def train(backend, args, scenarios):
                 }
                 if "fusion" in info:
                     demand["fusion"] = info["fusion"]
+                if "ros_odom" in info:
+                    # Preserve both projections so a reader can audit the
+                    # topic input and the true-pose heading reward separately.
+                    demand["ros_odom"] = info["ros_odom"]
+                    demand["reward_sub_goal"] = info["reward_sub_goal"].tolist()
                 step_log.write(json.dumps(demand) + "\n")
                 journal["actions"] += 1
                 if terminated or truncated:
                     step_log.flush()
             return observation, reward, terminated, truncated, info
 
+    # Monitor writes one summary at an episode ending. An unfinished final episode still contributes
+    # its actions to the PPO buffer and path journal.
     monitor_fields = ("scenario", "is_success", "collision", "contact", "timeout")
     if backend.navigation:
         monitor_fields += ("crowd_seed",)
     env = Monitor(NavigationEnv(), filename=str(args.output / "episodes"), info_keywords=monitor_fields)
+    # The raster already contains floats in [0, 1]. Dividing them by 255 as for camera pixels would
+    # erase the intended scale.
     policy_kwargs = {"features_extractor_class": MengFeatures, "normalize_images": False}
     if backend.navigation:
+        # Thesis Fig. 4.3. The shared extractor returns 256 values. SB3 adds the separate hidden
+        # layers and the output layers for the Gaussian means and scalar value.
         policy_kwargs.update(features_extractor_class=MengFigure2Features,
                              net_arch={"pi": [256], "vf": [128]})
     # The static fixture keeps its historical constant rate; Meng uses the agreed step.
     schedule = StepLearningRate(args.steps) if backend.navigation else None
     recipe = {key: MENG_PPO[key] for key in ("n_epochs", "gamma", "ent_coef", "vf_coef")}
+    # With one environment, 512 actions supply four minibatches per epoch. Ten epochs give 40 Adam
+    # steps per rollout, even when that rollout spans several episodes.
     model = PPO(
         "MultiInputPolicy", env, device=args.device, seed=args.seed,
         n_steps=args.rollout, batch_size=args.batch_size,
@@ -359,6 +406,8 @@ def train(backend, args, scenarios):
                      validation_manifest=args.validation_manifest, asset_lock=args.asset_lock)
     (args.output / "provenance.json").write_text(json.dumps(
         collect(sys.argv, args.recorded_parameters, files), indent=2) + "\n")
+    # The callback runs during collection, before the update that uses the completed rollout. Only
+    # the save after learn() contains the last update.
     callbacks = CheckpointCallback(
         save_freq=args.checkpoint_every, save_path=str(args.output / "checkpoints"),
         name_prefix="turtlebot4_ppo",
@@ -366,6 +415,8 @@ def train(backend, args, scenarios):
     if backend.navigation:
         paths = TrainingPaths(backend, args.output, args.steps, args.seed, getattr(args, "replay_training", None))
     start = time.monotonic()
+    # Close journals on both success and interruption. A final index certifies the path count only
+    # after learning completed.
     learned = False
     try:
         model.learn(total_timesteps=args.steps, callback=callbacks)
@@ -397,6 +448,8 @@ def train(backend, args, scenarios):
         "parameter_count": sum(p.numel() for p in model.policy.parameters()),
     }, indent=2) + "\n")
     print(f"Saved final PPO checkpoint at {model.num_timesteps} steps", flush=True)
+    # This one deterministic action checks the checkpoint interface. It does not contribute to the
+    # training budget or the held-out scores.
     reloaded = PPO.load(checkpoint, env=env, device=args.device)
     try:
         observation = env.reset()[0]
@@ -410,6 +463,8 @@ def train(backend, args, scenarios):
     if backend.navigation:
         from .provenance import training_block
 
+        # Cross-check the trainer's counters against the closed files before associating the
+        # checkpoint with either reserved geometry.
         training = training_block(
             args.training_environment,
             {"test": (manifest, args.evaluation_manifest),
@@ -424,6 +479,8 @@ def manifest_environment(args):
     from .evaluation_manifest import file_sha256
     from .hospital_navigation import crowd_settings
 
+    # The requested evaluation density can differ from training. Include the effective count in the
+    # condition identity alongside the actual input bytes.
     count, *_ = crowd_settings(args.crowd_config, args.scene)
     asset_lock = getattr(args, "verified_asset_lock", None)
     return {
@@ -442,6 +499,8 @@ def freeze_tour(backend, args, environment):
     from .hospital_navigation import endpoint_conflict
 
     excluded = [pair for tour in getattr(args, "excluded_tours", ()) for pair in held_out_pairs(tour)]
+    # Join consecutive legs exactly at their nominal endpoints. During execution a successful robot
+    # stays at its measured arrival pose.
     if args.tour_template is None:
         navigation = backend.navigation
         navigation.seed("formal_tour", args.seed)
@@ -470,7 +529,8 @@ def freeze_tour(backend, args, environment):
         backend.check_routes(targets)
     rounds = []
     for index in range(1, PROTOCOL["rounds"] + 1):
-        # Keep initialization and future route sampling on separate streams.
+        # Use distinct, reproducible pairs of streams for the four rounds. All policies get the same
+        # recorded starts for a given round.
         seed = (args.seed + 2 * index) % (2**31 - 1)
         backend.pedestrians.reset(seed, robot_start["position"])
         rounds.append({"round": index, "crowd_seed": seed,
@@ -492,6 +552,8 @@ def evaluate_tour(backend, args, manifest, environment):
 
     if hasattr(backend, "check_routes"):
         backend.check_routes(manifest["targets"])
+    # Select the controller once. The scripted follower qualifies the environment. The optional
+    # tracker and the learned actor are separate evaluation modes.
     policy = route_follow_policy
     identity = {"kind": "scripted"}
     if getattr(args, "avoid_pedestrians", False):
@@ -503,7 +565,7 @@ def evaluate_tour(backend, args, manifest, environment):
             stamp, points = backend.history[-1]
             return controller(observation, points, backend.odometry.pose, stamp)
     if args.checkpoint is not None:
-        # main() verified this record and classified the tour before Isaac started.
+        # main() checked the record before startup and classified the tour after resolving assets.
         training_record = args.training_record
         identity = {"kind": "checkpoint", "sha256": training_record["checkpoint_sha256"],
                     "training_record_sha256": training_record["sha256"],
@@ -511,6 +573,8 @@ def evaluate_tour(backend, args, manifest, environment):
                     "scope": args.evaluation_scope}
 
     args.output.mkdir(parents=True, exist_ok=False)
+    # Record the exact inputs and process identity before the first prediction. These are also
+    # compared when issuing a replay receipt.
     metadata = {"manifest_sha256": manifest["sha256"], "manifest_id": manifest["manifest_id"],
                 "manifest_file_sha256": file_sha256(args.evaluation_manifest), "split": manifest.get("split"),
                 "final_test": bool(getattr(args, "final_test", False)),
@@ -541,6 +605,8 @@ def evaluate_tour(backend, args, manifest, environment):
             journal.flush()
             os.fsync(journal.fileno())
 
+        # The journal already contains every completed or invalidated attempt. Only a complete
+        # evaluation gets a summary.
         rounds, invalidated = evaluate(backend, policy, manifest, on_round=record)
     result = {**metadata, "rounds": rounds, "invalidated_rounds": invalidated,
               "metrics": summarize(rounds, invalidated)}
@@ -549,6 +615,19 @@ def evaluate_tour(backend, args, manifest, environment):
     temporary.replace(args.output / "summary.json")
 
 
+def guidance_source(mode, meng, requested):
+    """Choose one guidance stream for the entire procedure, before opening Isaac."""
+    if requested is not None:
+        return "wheel-imu" if requested == "fused" else requested
+    # Scripted qualification and checkpoint validation need identical inputs.
+    # The static fixture, scene preparation and archived readers keep their own defaults.
+    if meng and mode in ("train", "evaluate", "evaluate-sequential"):
+        return "ros-odom"
+    return "ground-truth"
+
+
+# Dispatch in increasing order of cost. First handle offline reports, then check command arguments
+# and frozen inputs, then start Kit and resolve the real scene.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("verify", "verify-meng", "audit", "train", "evaluate",
@@ -575,8 +654,8 @@ def main():
     parser.add_argument("--gpu", type=int, default=0, help="Isaac rendering and physics GPU")
     parser.add_argument("--avoid-pedestrians", action="store_true",
                         help="Use scan-based steering in scripted validation only")
-    parser.add_argument("--pose-source", choices=("wheel-imu", "wheel", "ground-truth", "fused"), default="ground-truth",
-                        help="Guidance: native Isaac chassis pose by default. Select wheel-imu for the optional fusion experiment (legacy alias: fused).")
+    parser.add_argument("--pose-source", choices=("ros-odom", "wheel-imu", "wheel", "ground-truth", "fused"),
+                        help="Meng PPO uses /turtlebot4/odom by default. Select ground-truth for direct-pose comparisons.")
     parser.add_argument("--scene", type=Path, default=SCENE)
     parser.add_argument("--test-room", action="store_true", help="Local robot-only physics fixture for verify")
     parser.add_argument("--output", type=Path)
@@ -591,13 +670,13 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--portable-root", type=Path, required=False)
     args = parser.parse_args()
-    if args.pose_source == "fused":
-        args.pose_source = "wheel-imu"
+    args.pose_source = guidance_source(args.mode, args.meng, args.pose_source)
     from .evaluation_manifest import (FormalGateError, environment_mismatches, load, replay_receipt,
                                       require_formal)
 
     if args.avoid_pedestrians and args.mode != "evaluate-sequential":
         parser.error("--avoid-pedestrians requires evaluate-sequential")
+    # Combine policy-level statistics without importing physics or loading any checkpoint.
     if args.mode == "aggregate-seeds":
         if not args.summaries or args.output is None:
             parser.error("Aggregation needs --summaries and a new --output file")
@@ -617,6 +696,8 @@ def main():
             manifest = load(args.evaluation_manifest)
         except ValueError as error:
             parser.error(str(error))
+    # Compare two independent scripted summaries for exactly one frozen condition. This mode does
+    # not execute the policy again.
     if args.mode == "qualify-replay":
         if manifest is None or not args.replay_runs or args.output is None:
             parser.error("Replay qualification needs a manifest, two summary files and a new output file")
@@ -644,11 +725,14 @@ def main():
     if args.mode == "evaluate-sequential" and manifest is None:
         parser.error("Sequential evaluation requires --evaluation-manifest")
     if args.avoid_pedestrians and (args.checkpoint
-                                   or args.pose_source == "ground-truth" or manifest.get("split") != "validation"):
+                                   or args.pose_source not in ("wheel-imu", "wheel") or manifest.get("split") != "validation"):
         parser.error("--avoid-pedestrians requires scripted validation with estimated odometry")
+    # Using the reserved split must be explicit, including scripted qualification of that split.
     if args.final_test != (args.mode == "evaluate-sequential" and manifest.get("split") == "test"):
         parser.error("Evaluating the test split requires --final-test; the flag is invalid anywhere else")
     if args.mode == "train" and args.meng:
+        # The short reader example has a separate entry point. Production training checks the fixed
+        # budget and both exclusions before collecting any experience.
         if manifest is None or manifest["purpose"] != "formal":
             parser.error("Meng training requires a frozen formal --evaluation-manifest")
         if (args.steps, args.rollout, args.batch_size, args.episode_steps) not in (
@@ -738,7 +822,12 @@ def main():
 
     from isaacsim import SimulationApp
 
+    # Enable only the extra services selected by this configuration. Native chassis guidance needs
+    # no IMU extension.
     extensions = ["--enable", "isaacsim.core.api", "--enable", "isaacsim.core.prims"]
+    if args.pose_source == "ros-odom":
+        # Load the same publisher implementation used by the interactive scene.
+        extensions += ["--enable", "isaacsim.ros2.bridge"]
     if args.pose_source == "wheel-imu":
         extensions += ["--enable", "isaacsim.sensors.experimental.physics"]
     if populated:
@@ -754,6 +843,8 @@ def main():
         if args.mode == "pin-assets" or args.asset_lock:
             from .usd_assets import fingerprint
 
+            # A local USD can refer to external layers. Resolve the whole dependency graph inside
+            # the same Kit runtime that will execute the episode.
             resolved_assets = fingerprint(args.scene)
             if args.mode == "pin-assets":
                 with args.output.open("x") as stream:
@@ -783,6 +874,9 @@ def main():
         if args.mode == "evaluate-sequential":
             from .provenance import changed_modules, evaluation_scope, evaluator_identity
 
+            # Bind the replay receipt to the active guidance source as well as the package and
+            # runtime before loading the policy. This compares the two scripted runs with the
+            # evaluator. It does not compare the training pose source with the evaluation one.
             args.evaluator_identity = evaluator_identity(args.gpu, args.device)
             args.evaluator_identity["compatibility"]["pose_source"] = args.pose_source
             if args.checkpoint:
@@ -795,6 +889,8 @@ def main():
 
         from .isaac_episode import IsaacEpisode
 
+        # Begin with a five-action diagnostic horizon. Set the actual training or evaluation
+        # deadline only after the relevant setup checks.
         backend = IsaacEpisode(args.scene.resolve(), max_steps=5, test_room=args.test_room,
                                crowd_config=args.crowd_config if populated else None,
                                crowd_count=args.crowd_count, pose_source=args.pose_source)
@@ -824,6 +920,8 @@ def main():
                     f"route-{i:02d}": route for i, route in enumerate(backend.evaluation_routes, 1)
                 }}
             args.output.mkdir(parents=True, exist_ok=False)
+            # Keep launch parameters and file digests in the run record. Large loaded manifests
+            # are already stored as separate inputs.
             parameters = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()
                           if k not in ("loaded_manifest", "replay_runs", "exclude_tour", "excluded_tours",
                                        "verified_asset_lock", "loaded_validation", "summaries")}
@@ -867,6 +965,8 @@ def main():
             traceback.print_exc()
             raise
         finally:
+            # Propagate failures through Kit shutdown so a batch runner cannot mistake a failed
+            # check for a completed run.
             app.close(exit_code=exit_code)
 
 

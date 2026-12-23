@@ -54,6 +54,8 @@ PROTOCOL = {
 }
 
 
+# A perfect round could consume all 25 deadlines. Prepare 1,500 s of walking even if the scripted
+# check only reaches the first few legs.
 ROUND_BUDGET_S = int(TARGETS_PER_ROUND * PROTOCOL["target_deadline_actions"] * PROTOCOL["action_period_s"])
 
 class ManifestError(ValueError):
@@ -69,10 +71,14 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
+# A document cannot contain its own checksum in the bytes being hashed. The selected field is
+# excluded only at the top level.
 def digest(document, field="sha256"):
     return hashlib.sha256(canonical({k: v for k, v in document.items() if k != field}).encode()).hexdigest()
 
 
+# Return a copy with a fresh checksum. Callers must still validate structure and protocol before
+# using it.
 def seal(document, field="sha256"):
     sealed = {k: v for k, v in document.items() if k != field}
     sealed[field] = digest(sealed, field)
@@ -107,6 +113,8 @@ def validate(manifest):
             raise ManifestError(f"Manifest lacks {key}")
     if manifest["purpose"] not in PURPOSES:
         raise ManifestError(f"purpose must be one of {PURPOSES}")
+    # The coordinates alone do not define a trial. A new lookahead, timer or failure rule would
+    # change what the same route measures.
     if manifest["protocol"] != PROTOCOL:
         raise ManifestError("Manifest protocol differs from this evaluator's protocol")
     try:
@@ -131,6 +139,8 @@ def validate(manifest):
     targets = manifest["targets"]
     if not isinstance(targets, list) or len(targets) != TARGETS_PER_ROUND:
         raise ManifestError(f"Expected {TARGETS_PER_ROUND} ordered targets")
+    # Check planar continuity against nominal targets. The robot start has a different z coordinate
+    # because the chassis sits above the walking surface.
     previous = start["position"]
     for index, target in enumerate(targets, 1):
         if not isinstance(target, dict) or target.get("index") != index:
@@ -145,6 +155,8 @@ def validate(manifest):
     rounds = manifest["rounds"]
     if not isinstance(rounds, list) or len(rounds) != ROUNDS:
         raise ManifestError(f"Expected {ROUNDS} rounds")
+    # Distinct seed labels are insufficient. Also check that a populated round really begins with a
+    # different spatial arrangement.
     seeds, positions = set(), set()
     for index, round_spec in enumerate(rounds, 1):
         if not isinstance(round_spec, dict) or round_spec.get("round") != index:
@@ -177,7 +189,8 @@ def validate(manifest):
             ):
                 if not isinstance(paths, list):
                     raise ManifestError("Pedestrian continuation must be an array of paths")
-                # Runtime begins each path from the previous endpoint, skipping waypoints already passed.
+                # Budget distance from the stored cursor through each continuation. Ignore points
+                # already passed, including index zero of each new path.
                 remaining = speed * ROUND_BUDGET_S
                 cursor = position
                 for path in [initial[waypoint - 1:], *paths]:
@@ -199,6 +212,8 @@ def validate(manifest):
     return manifest
 
 
+# Allow plain planning files and compressed walking schedules. The manifest digest is computed from
+# decoded content in both cases.
 def load(path):
     try:
         path = Path(path)
@@ -227,6 +242,8 @@ def write(path, manifest):
         raise ManifestError(f"Refusing to overwrite frozen manifest {path}") from error
 
 
+# A density variant may change pedestrians. Reusing the robot geometry keeps the same ordered legs
+# and training exclusions.
 def tour_geometry_sha256(manifest):
     """Identity of the robot start and ordered target polylines, independent of the crowd."""
     geometry = {"robot_start": manifest["robot_start"], "targets": manifest["targets"]}
@@ -249,6 +266,8 @@ def is_sha256(value):
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
 
 
+# Reject unknown runtime or GPU identities before comparing receipts. Two missing identifiers are
+# insufficient evidence of a match.
 def _validate_compatibility(identity):
     """Require observed identifiers for every field used by the replay policy."""
     if not isinstance(identity, dict) or identity.get("policy") != COMPATIBILITY_POLICY:
@@ -280,6 +299,8 @@ def _validate_targets(records, round_number):
         where = f"Round {round_number}, target {target}"
         if not isinstance(row, dict) or type(row.get("target")) is not int or row["target"] != target:
             raise FormalGateError(f"{where} is missing or out of order")
+        # After a failed leg, later slots must contain only their ID and unattempted status. No
+        # synthetic failure times enter the statistics.
         if ended:
             if row != {"target": target, "status": "unattempted"}:
                 raise FormalGateError(f"{where} must be unattempted after the first failure")
@@ -295,6 +316,7 @@ def _validate_targets(records, round_number):
             (outcome == "collision") != (contact or clearance)
         ):
             raise FormalGateError(f"{where} has inconsistent contact or clearance flags")
+        # A timeout must exhaust its entire budget even if other outcomes can stop early.
         if outcome == "timeout" and actions != PROTOCOL["target_deadline_actions"]:
             raise FormalGateError(f"{where} timed out before the deadline")
         measured_time = row.get("time_s")
@@ -316,6 +338,8 @@ def _validate_targets(records, round_number):
         ended = outcome != "success"
 
 
+# Validate each input independently before testing equality. Identical incomplete journals must
+# never qualify a trial.
 def _validate_replay_run(manifest, run):
     if not isinstance(run, dict) or run.get("manifest_sha256") != manifest["sha256"]:
         raise FormalGateError("Replay run is malformed or used a different manifest")
@@ -359,11 +383,15 @@ def replay_receipt(manifest, first, second):
             _validate_replay_run(manifest, run)
         except FormalGateError as error:
             raise FormalGateError(f"{name} run: {error}") from error
+    # Comparing a file with itself would pass every numerical check without exercising a fresh
+    # process.
     if first["process"]["run_id"] == second["process"]["run_id"]:
         raise FormalGateError("Both summaries come from the same process run")
     if first["environment"] != second["environment"] or first["compatibility"] != second["compatibility"]:
         raise FormalGateError("Replay runs used different environment or evaluator identities")
     for a, b in zip(first["rounds"], second["rounds"]):
+        # Match both summary values and the three trajectories. A changed input can leave all
+        # terminal outcomes unchanged.
         different = [name for name in ROUND_DIGESTS if a[name] != b[name]]
         if different or a["targets"] != b["targets"]:
             raise FormalGateError(
@@ -389,6 +417,8 @@ def replay_receipt(manifest, first, second):
 def require_formal(manifest, receipt, current_environment, compatibility=None):
     """Fail closed for formal checkpoint evaluation on unqualified inputs."""
     validate(manifest)
+    # Scoring needs the full paths, a qualified receipt and the same resolved assets. The diagnostic
+    # runner can operate with fewer inputs.
     if manifest["purpose"] != "formal" or manifest.get("split") not in ("validation", "test"):
         raise FormalGateError("Formal evaluation requires a validation or test manifest")
     if any("continuations" not in round_spec for round_spec in manifest["rounds"]):
@@ -409,6 +439,8 @@ def require_formal(manifest, receipt, current_environment, compatibility=None):
     _validate_compatibility(compatibility)
     if receipt.get("trace_scope") != TRACE_SCOPE or receipt.get("compatibility") != compatibility:
         raise FormalGateError("Evaluator code, runtime or trace scope changed; requalification required")
+    # The receipt certifies the observed prefix of each round. No checksum describes a target the
+    # script never attempted.
     runs, coverage = receipt.get("runs"), receipt.get("coverage")
     if (not isinstance(runs, list) or len(runs) != 2 or any(
         not isinstance(run, dict) or not isinstance(run.get("run_id"), str) or not run["run_id"]

@@ -17,6 +17,8 @@ SCHEMA = "drl_baseline.training_paths/2"
 
 def observation_hash(obs):
     digest = hashlib.sha256()
+    # Include the storage type and shape so the same byte stream cannot stand for two different
+    # input layouts.
     for key in ("lidar", "goal"):
         a = np.ascontiguousarray(obs[key])
         digest.update(f"{key}:{a.dtype}:{a.shape}:".encode())
@@ -24,6 +26,8 @@ def observation_hash(obs):
     return digest.hexdigest()
 
 
+# The index is written last. A compressed file left by an interrupted training run is insufficient
+# for exact replay.
 def read_index(folder):
     folder = Path(folder)
     index = json.loads((folder / INDEX).read_text())
@@ -34,6 +38,7 @@ def read_index(folder):
 
 
 def episodes(folder):
+    # Decode one episode at a time. Full-budget runs can have millions of pedestrian frames.
     with gzip.open(Path(folder) / JOURNAL, "rt", encoding="utf-8") as f:
         for i, line in enumerate(f, 1):
             row = json.loads(line)
@@ -55,6 +60,8 @@ class TrainingPaths:
         self.source = None
         self.expected = None
         if replay is not None:
+            # Check the simulation cadence, pedestrian ordering and guidance mode before allowing
+            # recorded geometry to replace random sampling.
             self.expected = read_index(replay)
             if any(self.expected[k] != v for k, v in self.settings.items()):
                 raise ValueError("Training settings differ from the recorded paths")
@@ -76,11 +83,15 @@ class TrainingPaths:
         if self.source is None:
             result = self.backend.reset(seed=route_seed, crowd_seed=crowd_seed)
         else:
+            # RNG draws still occur on replay. The recorded episode must agree with the route and
+            # crowd seeds the new run actually drew.
             row = self.reference = next(self.source, None)
             if row is None or any(row[k] != v for k, v in meta.items()):
                 raise ValueError(f"Training seed stream or episode count differs at episode {self.count}")
             result = self.backend.start_round(row["robot_start"], row["crowd"], crowd_seed,
                                               row["route"], row["continuations"])
+        # Store both the commanded start and the chassis pose after settling. The latter determines
+        # the first observation.
         self.current = dict(**meta, route=self.backend.route.tolist(),
                             robot_start=self.backend.round_start(self.backend.route),
                             crowd=self.crowd.snapshot(), reset_observation=observation_hash(result[0]),
@@ -98,9 +109,13 @@ class TrainingPaths:
     def record(self, action, result):
         obs, reward, terminated, truncated, info = result
         self.total += 1
+        # Store the action that reached Isaac and the observation after it. The reset observation
+        # supplies the missing input for action one.
         ticks = self.crowd.capture_ticks
         if len(ticks) != self.settings["ticks_per_action"]:
             raise ValueError(f"Expected six pedestrian ticks at action {self.total}, got {len(ticks)}")
+        # Keep the six little-endian XYZ arrays in tick order. Base64 preserves those bytes in a
+        # JSON string.
         raw = b"".join(ticks)
         step = dict(command=np.asarray(action).tolist(), pose=info["pose"].tolist(),
                     observation=observation_hash(obs), crowd=hashlib.sha256(raw).hexdigest(),
@@ -120,6 +135,8 @@ class TrainingPaths:
         if self.current is None:
             return
         row, self.current = self.current, None
+        # Each walker may have reached several destinations in one episode. Preserve the actual
+        # choices in order.
         row["continuations"] = self.crowd.stop_route_capture()
         if not row["steps"]:
             return
@@ -135,6 +152,8 @@ class TrainingPaths:
                 # A partial journal is useful for diagnosis. Preserve the first divergence.
                 self.reference = None
             self._flush()
+            # The final rollout can stop mid-episode. Its actions still count, and there must be no
+            # unconsumed source episode.
             if complete and (self.total != self.settings["actions"] or
                              (self.source is not None and (next(self.source, None) is not None
                               or self.count != self.expected["episodes"]))):
@@ -162,6 +181,8 @@ def walk_episode(row, *, check_geometry=True):
         raw = base64.b64decode(step["xyz_f64le"], validate=True)
         if hashlib.sha256(raw).hexdigest() != step["crowd"]:
             raise ValueError(f"Pedestrian checksum mismatch in episode {row['episode']} at action {i}")
+        # Reshape without changing the saved precision. The axes are physics tick, pedestrian and
+        # Cartesian coordinate.
         frames = np.frombuffer(raw, dtype="<f8").reshape(6, *crowd.positions.shape)
         if check_geometry:
             # Scalar norms can round differently across CPUs. This offline geometry
@@ -183,6 +204,8 @@ def check_walks(folder):
         count += 1
         if len(row["crowd"]["positions"]) != len(index["pedestrians"]):
             raise ValueError("Wrong number of pedestrians")
+        # Excluding the initial pose gives six motion samples per decision, including the final
+        # partial episode.
         ticks += sum(1 for _ in walk_episode(row)) - 1
         continuations += sum(map(len, row["continuations"]))
     if (count, ticks, continuations) != (index["episodes"], 6 * index["actions"], index["continuations"]):

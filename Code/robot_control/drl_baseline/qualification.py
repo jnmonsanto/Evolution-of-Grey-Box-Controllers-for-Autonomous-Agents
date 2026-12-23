@@ -8,12 +8,16 @@ import numpy as np
 from .hospital_navigation import path_length
 
 
+# Each invocation isolates one condition. The 600-action deadline here differs from the five-action
+# startup smoke test in verify_meng().
 def qualify(backend, check):
     backend.max_steps = 600
     if check == "direction":
         return verify_direction(backend)
     if check == "routes":
         outcomes = []
+        # Try short routes first and return after the first success. This is a feasibility probe, so
+        # it cannot estimate an arrival rate.
         routes = sorted(enumerate(backend.evaluation_routes, 1), key=lambda row: path_length(row[1]))
         for index, route in routes:
             observation, _ = backend.reset(route=route)
@@ -39,6 +43,8 @@ def qualify(backend, check):
     crowd.speeds[:] = 0
     if check == "contact":
         x, y, z, yaw = entry["pose"]
+        # Place one known collider in the chassis path. A proximity-only ending would fail the
+        # contact assertion.
         crowd.positions[0] = (x + 0.33 * math.cos(yaw), y + 0.33 * math.sin(yaw), z)
         crowd._write_transforms(reset=True)
         _, _, ended, truncated, info = backend.step([-1, 0])
@@ -46,6 +52,8 @@ def qualify(backend, check):
         assert info["contact_body"].startswith(crowd.names[0]), info
         print(json.dumps({"pedestrian_contact": info["contact_body"], "terminated": ended}), flush=True)
     else:
+        # A zero-speed request removes intentional motion. The last action should end the task with
+        # a −20 goal component.
         for index in range(1, 601):
             _, _, ended, truncated, info = backend.step([-1, 0])
             assert not truncated and ended == (index == 600) and info["timeout"] == ended, (index, info)
@@ -58,6 +66,8 @@ def verify_direction(backend):
     backend.reset(seed=10)
     original_query = backend.query
 
+    # Wrap the real query and forward every hit unchanged. Count a pedestrian only when its collider
+    # wins the nearest non-robot return.
     class ProbeQuery:
         def __init__(self, path):
             self.path = path
@@ -87,6 +97,8 @@ def verify_direction(backend):
         x, y, z = backend.mount_xyz
         cosine, sine = math.cos(yaw), math.sin(yaw)
         try:
+            # Invert the mount transform to keep the scanner origin fixed in world coordinates as
+            # the synthetic chassis yaw changes.
             backend._scan((sensor[0] - x*cosine + y*sine, sensor[1] - x*sine - y*cosine,
                            sensor[2] - z, yaw))
         finally:
@@ -97,6 +109,8 @@ def verify_direction(backend):
         return probe.target_returns
 
     for (x, y, z), target in zip(backend.pedestrians.positions, backend.pedestrians.names):
+        # This angular coverage probe sits 35 cm above the path. It cannot establish visibility at
+        # the ordinary mounted scan height.
         origin = (x - 0.85, y, z + 0.35)
         visible = scan(origin, math.pi / 3, target)
         if visible:

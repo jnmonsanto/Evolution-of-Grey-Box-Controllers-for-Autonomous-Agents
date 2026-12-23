@@ -28,6 +28,8 @@ class ModeConsistencyTests(unittest.TestCase):
             normalize_images=False, net_arch={"pi": [256], "vf": [128]},
         )
         batch = {"lidar": torch.rand(4, 1, 80, 80), "goal": torch.rand(4, 2)}
+        # Reorder the same batch between collection and optimisation. With unchanged weights each
+        # action should still have likelihood ratio one.
         order = torch.tensor([2, 0, 3, 1])
         policy.set_training_mode(False)
         with torch.no_grad():
@@ -75,6 +77,8 @@ class ContinueRollout(BaseCallback):
         return True
 
 
+# A wrapper truncation may bootstrap a final value. A Meng timeout is terminal, so that extra value
+# must be absent in the stored rollout.
 class DeadlineTests(unittest.TestCase):
     def test_sb3_collects_deadline_without_bootstrap(self):
         for terminal in (True, False):
@@ -97,6 +101,8 @@ class DeadlineTests(unittest.TestCase):
                 self.assertAlmostEqual(float(model.rollout_buffer.rewards[-1, 0]), expected, places=5)
 
 
+# Use SB3's progress clock around the midpoint to exercise the update boundary without a full
+# training run.
 class LearningRateTests(unittest.TestCase):
     def test_sb3_schedule_update_clock_survives_checkpoint_reload(self):
         import tempfile

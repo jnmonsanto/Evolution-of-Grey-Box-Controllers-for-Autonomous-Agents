@@ -1,6 +1,6 @@
 # Historical Jackal control and diagnostics
 
-**Scope.** These historical Jackal commands use a separate controller and sensor setup. The [TurtleBot 4 PPO baseline](../drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using wheel encoders and a calibrated IMU.
+**Scope.** These historical Jackal commands use a separate controller and sensor setup. The [TurtleBot 4 PPO baseline](../drl_baseline/README.md) reads a 10 Hz horizontal PhysX sweep directly in Isaac Sim and follows waypoints using the simulated robot’s `/turtlebot4/odom` messages. Isaac supplies the independent scoring pose.
 
 [Code overview](../../README.md) · [DRL baseline runbook](drl_baseline/README.md) · Jackal simulation operating guide
 

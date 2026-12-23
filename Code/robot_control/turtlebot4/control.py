@@ -35,6 +35,8 @@ def arguments():
     # Validate positive time bounds and conservative test-speed limits.
     if not 0 < a.duration <= 30 or not 0 < a.wait <= 60:
         p.error('Duration must be in (0, 30]; wait in (0, 60]')
+    # These conservative manual pulse limits are separate from the wider normalized PPO action
+    # space.
     if abs(a.linear) > .2 or abs(a.angular) > .5:
         p.error('Test limits: |linear| <= 0.2, |angular| <= 0.5')
     return a
@@ -89,6 +91,7 @@ def main():
                 print(f'{e.node_namespace}/{e.node_name}: {e.topic_type}; {e.qos_profile}')
             return 0 if any(e.topic_type == 'geometry_msgs/msg/Twist' for e in endpoints) else 2
         # Create a reliable, volatile publisher with only the newest queued command.
+        # Keep only the latest command. A late subscriber should not receive an old movement pulse.
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.VOLATILE)
         publisher = node.create_publisher(Twist, a.topic, qos)

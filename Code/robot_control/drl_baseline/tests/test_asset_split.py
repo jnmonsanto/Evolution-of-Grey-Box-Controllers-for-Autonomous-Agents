@@ -11,6 +11,7 @@ from drl_baseline.train import freeze_tour
 from test_sequential import fixture
 
 
+# Use small artificial tours and a fake resolver to isolate input identity from Isaac hardware.
 class AssetSplitTests(unittest.TestCase):
     def test_asset_lock_is_part_of_manifest_compatibility(self):
         manifest = fixture()
@@ -62,6 +63,7 @@ class AssetSplitTests(unittest.TestCase):
             with self.assertRaises(ManifestError):
                 write(output, doc)
 
+    # Frozen continuations must supply the next waypoint even when a live NavMesh is unavailable.
     def test_frozen_crowd_advances_without_a_navmesh_query(self):
         import numpy as np
 

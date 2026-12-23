@@ -2,19 +2,24 @@
 
 José Nuno Monsanto · Mestrado em Engenharia Informática · Universidade de Coimbra
 
-How far can we explain a robot’s motion by tracing which features an evolved tree tested, which branches it followed and why it chose one command over another? This repository provides the hospital simulation, controllers and tests for studying that question. The current TurtleBot 4 baseline adapts Meng’s PPO architecture. It combines up to five 10 Hz LiDAR scans in an 80 × 80 grid. Native simulated odometry supplies the position and heading for a 0.5 m lookahead. The policy sees only the grid and the robot-relative sub-goal. The planned study will add RGB-D and compare the learned controller with evolved trees that reuse the perception network.
+How far can we explain a robot’s motion by tracing which features an evolved tree tested, which branches it followed and why it chose one command over another? This project provides the hospital simulation, controllers and tests for studying that question. The planned study will add RGB-D and compare the learned controller with evolved trees that reuse the perception network.
 
-[Read the interim thesis (PDF, 86 pages)](Thesis.pdf) · 21 December 2026
+[Read the interim thesis (PDF, 84 pages)](Thesis.pdf) · 23 December 2026
 
-Section 4.6.3 covers scripted simulator checks. Section 4.6.4 reports the [recorded 1,024-action PPO experiment](Code/robot_control/examples/thesis_4_4_4/README.md), including repeated training and validation after reload. Section 4.6.5 compares two obstacles below the scan plane. This review draft precedes full training. Section 5.2 describes how the planned study will examine the rules behind individual choices and compare navigation performance on matched routes.
+The TurtleBot 4 baseline adapts Meng’s PPO architecture. It uses `/turtlebot4/odom` for waypoint traversal and a lookahead of up to 0.5 m. The network receives the relative sub-goal and an 80 × 80 grid built from up to five 10 Hz LiDAR scans. Isaac’s true chassis pose supplies rewards and evaluation. The simulated odometry publisher uses chassis motion without added drift.
+
+[Follow a decision through the code](Code/robot_control/drl_baseline/WALKTHROUGH.md) or go to [§4.6.4](Thesis.pdf#page=74) for the 1,024-action run. Section 4.6.3 covers simulator checks and §5.2 describes the planned comparison on matched routes.
 
 ## Choose a workflow
 
 | Goal | Command after [shared setup](#shared-setup) | What happens |
 | --- | --- | --- |
-| [Reproduce thesis §4.6.4](#reproduce-thesis-464) | `records.py` or `replay.py` | Check the tables, repeat both training updates or validate the saved checkpoint |
+| [Run thesis §4.6.4](#run-the-ros-experiment) | `measure.py` and `compare.py` | Train with ROS 2 odometry, reload the policy and check four linked rounds and 25 separate starts |
+| [Replay the archived direct-pose run](#replay-the-archived-direct-pose-run) | `records.py` or `replay.py` | Inspect the 21 December tables or repeat that checkpoint’s validation |
 | [Train PPO for 1,024 actions](#train-ppo-for-1024-actions) | `run.py` | Two PPO updates, checkpoint save and reload, then one validation route with 34 moving pedestrians |
 | [Check the simulator without learning](#simulator-checks-without-learning) | `verify` or `verify-meng` | Inspect the scene, sensors and episode endings without updating weights or saving a policy |
+
+To [repeat a new training run](Code/robot_control/examples/ppo_1024/README.md#repeat-training-from-recorded-paths), keep its output and pass `--replay-training` with that directory to a second run. PPO learns again using the saved robot routes and pedestrian paths. Keep each checkpoint with its own pose source, action journal and validation records.
 
 ## Clone the repository
 
@@ -27,7 +32,7 @@ cd "$HOME/Dissertação"
 
 ## Shared setup
 
-Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Code/Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](Code/robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. The repository includes the checkpoint for §4.6.4. All three workflows run without ROS 2.
+Start in Bash at the repository root (the directory containing `Code/`). From inside `Code/`, run `cd "$(git rev-parse --show-toplevel)"` first. Use Linux with a supported NVIDIA GPU, Isaac Sim 6.0.1 and access to the [hospital assets](Code/Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md). Complete [Isaac setup](Code/robot_control/examples/ppo_1024/README.md#set-up) and set `ISAAC_PYTHON` to your installation’s `python.sh` if needed. The archived replay, single-route example and basic simulator checks work without ROS 2. For §4.6.4, continue with [ROS setup](Code/robot_control/examples/ros_odom_1024/README.md#prepare-the-ros-environment) after the block below.
 
 ```bash
 set -eo pipefail
@@ -44,9 +49,21 @@ echo "$work"
 
 Keep this shell open and choose a workflow below. GPU 0 runs the simulator. Change `--gpu 0` if needed. Repeat setup for a fresh output directory on subsequent runs.
 
-## Reproduce thesis §4.6.4
+## Run the ROS experiment
 
-The [replay package](Code/robot_control/examples/thesis_4_4_4/README.md) contains the 1,024-action checkpoint, three training routes and full pedestrian walks, plus all 25 validation legs and four walking schedules. Run `python3 Code/robot_control/examples/thesis_4_4_4/records.py` from the repository root to verify Tables 4.9–4.11 offline. After shared setup, run each command in its own process. Only the first command learns. The other two load the supplied checkpoint independently.
+Complete [ROS setup](Code/robot_control/examples/ros_odom_1024/README.md#prepare-the-ros-environment), then use the [three measurement commands](Code/robot_control/examples/ros_odom_1024/README.md#repeat-and-inspect). The first process trains a fresh policy using the recorded routes and pedestrian paths. Each validation process loads the resulting checkpoint. The supplied direct-pose checkpoint belongs to a separate experiment.
+
+| Reported measurement | Result | PDF |
+| --- | --- | --- |
+| Training | 1,024 actions, two updates, 607,281 of 609,516 parameters changed overall | [Figure 4.7 and Table 4.9](Thesis.pdf#page=74) |
+| Linked validation | Four rounds, 433 actions, 96 targets left unattempted | [Table 4.10 and Figure 4.8](Thesis.pdf#page=76) |
+| Separate starts | 25 attempts, 2,718 actions. Leg 5 stopped after 16.0 s at 29.2 cm clearance. | [Table 4.11 and Figures 4.9–4.10](Thesis.pdf#page=77) |
+
+All 29 attempts ended at the clearance threshold. The policy reached no target and made no physical contact. Both procedures include the first encounter. The short run checks training and reloading. The full performance study remains open.
+
+## Replay the archived direct-pose run
+
+The [replay package](Code/robot_control/examples/thesis_4_4_4/README.md) contains the 1,024-action checkpoint, three training routes and full pedestrian walks, plus all 25 validation legs and four walking schedules. Run `python3 Code/robot_control/examples/thesis_4_4_4/records.py` from the repository root to verify the archived 21 December Tables 4.9–4.11 offline. After shared setup, run each command in its own process. Only the first command learns. The other two load the supplied checkpoint independently.
 
 ```bash
 replay="$PWD/Code/robot_control/examples/thesis_4_4_4"
@@ -55,11 +72,11 @@ replay="$PWD/Code/robot_control/examples/thesis_4_4_4"
 "$isaac_python" "$replay/replay.py" independent --output "$work/independent"
 ```
 
-Look for `MATCH`. The training command compares both PPO updates, saved model state and 16 predictions. The four linked rounds stopped before target 1 after 694 actions in total. The 25 separate starts took 2,586 actions, with 24 clearance stops and one side table contact on leg 5. No attempt reached its target. These measurements cover a short implementation check. To train on newly generated inputs, use the example below.
+Exact replay prints `MATCH`. The following results concern only the direct-pose archive. A [workstation replay](Code/robot_control/examples/thesis_4_4_4/README.md#3-validate-the-saved-checkpoint-without-learning) changed two separate-start outcomes. Keep each machine’s results separate. The training command compares both PPO updates, saved model state and 16 predictions. The four linked rounds stopped before target 1 after 694 actions in total. The 25 separate starts took 2,586 actions, with 24 clearance stops and one side table contact on leg 5. No attempt reached its target. These measurements cover a short implementation check. To train on newly generated inputs, use the example below.
 
 ## Train PPO for 1,024 actions
 
-Run this block for **learning**. The baseline uses native simulator odometry by default. Leave the pose flag unset or pass `--pose-source ground-truth`. The launcher generates the routes and crowd, then trains the adapted Meng policy on the CPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
+Run this block for **learning**. This single-route example uses the original direct chassis reading by default. Leave the pose flag unset or pass `--pose-source ground-truth`. The launcher generates the routes and crowd, then trains the adapted Meng policy on the CPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
 
 ```bash
 "$isaac_python" "$example/run.py" --gpu 0 --output "$work/run" 2>&1 | tee "$work/isaac.log"
@@ -98,12 +115,11 @@ After shared setup, run the unit tests from the root in the same shell.
 
 ```bash
 "$isaac_python" -m unittest discover -s Code/robot_control/drl_baseline/tests
+"$isaac_python" Code/robot_control/examples/ros_odom_1024/test_compare.py
 ```
 
 ## Scope and attribution
 
-On a GeForce RTX 4060 Ti with native simulated odometry, both updates changed the encoder, actor and critic. All 16 deterministic predictions matched after reload. The policy drove 428 validation actions with 34 moving pedestrians. It stopped at 0.297 m clearance without physical contact or arrival. The trace matched the chassis position and heading on all 428 steps. Other routes, hardware and crowd paths can give different outcomes.
-
-The example generates one case. The thesis reports a different checkpoint on four linked rounds and 25 separate starts with recorded pedestrian paths. Keep those results separate. For the optional wheel–IMU experiment use a fresh output directory and pass `--pose-source wheel-imu` to both scripts. Isaac Sim and external NVIDIA assets are separate dependencies.
+The separate single-route example uses direct chassis guidance by default. Its results depend on the sampled route, pedestrian paths and hardware. For the optional wheel–IMU experiment use a fresh output directory and pass `--pose-source wheel-imu` to both single-route scripts. Isaac Sim and external NVIDIA assets are separate dependencies.
 
 The imported PharmaRobot tree includes ROS, Nav2 and simulator resources. Retain the component licenses and attribution distributed with those sources. The [robot model guide](Code/Isaac/pharmarobot-main/simulator/robots/TurtleBot4/README.md#model-provenance) identifies the TurtleBot 4 and Create 3 sources and describes the conversion.
