@@ -6,7 +6,7 @@ The [ROS procedure](../examples/ros_odom_1024/README.md) follows the current met
 
 ## 1. Before the first command
 
-[train.main](train.py) selects the experiment and starts Isaac. [IsaacEpisode](isaac_episode.py) creates a temporary layer over the hospital scene. It disables the interactive drive, camera and laser graphs. The headless runner sends commands straight to the wheel joints and queries PhysX for distances. The archived direct-pose experiment also disables the State graph. [The ROS procedure](../examples/ros_odom_1024/README.md) keeps that graph and runs it once per decision, including the settled reset.
+[train.main](train.py) selects the experiment and starts Isaac. [IsaacEpisode](isaac_episode.py) creates a temporary layer over the hospital scene. It disables the interactive drive, camera and laser graphs. During PPO training and validation the runner sends commands straight to the wheel joints and queries PhysX for distances. The archived direct-pose experiment also disables the State graph. [The ROS procedure](../examples/ros_odom_1024/README.md) keeps that graph and runs it once per decision, including the settled reset.
 
 Follow [RosOdometry.read](ros_odometry.py) from a physics tick to the policy. At 60 Hz, tick 32 means 0.533333333 s since the simulation clock started. It can coexist with an episode time of zero because the simulator has already settled the chassis. Tick 38 is the first action end. The subscriber waits for the corresponding `/turtlebot4/odom` message and rejects a conflicting clock or frame. Waiting never steps the world. The same tick can serve the end of one leg and the start of the next. A missing measurement stops the run.
 
@@ -74,7 +74,7 @@ The wheel outputs are radians per second. Positive yaw turns left. A straight st
 | Rotation | Subtract 0.2 per rad/s of commanded yaw magnitude above 0.5 rad/s. The cap of 0.5 cannot bind within the permitted ±2 rad/s. |
 | Heading | Add `0.6 × (π/6 − absolute deviation)` for the closest feasible heading relative to the limited **sub-goal** bearing. Use the new pose, projection and sweep. |
 
-The clearance distance is measured from the centre to a hit, without subtracting the footprint radius. A physical side impact requires a robot contact whose normal has an absolute vertical component below 0.65. This filters out floor support. An object entirely below the scan plane can produce no LiDAR return, as discussed in [§4.6.3](../../Thesis.pdf#page=72). Physical contact can still end a leg.
+The clearance distance is measured from the centre to a hit, without subtracting the footprint radius. A physical side impact requires a robot contact whose normal has an absolute vertical component below 0.65. This filters out floor support. An object entirely below the scan plane can produce no LiDAR return, as discussed in [§4.6.3](../../Thesis.pdf#page=71). Physical contact can still end a leg.
 
 **Reading the paper's ambiguities.** The printed condition in Eq. 4 uses a signed yaw rate while the expression uses its magnitude. The thesis applies the threshold in both directions. The text on p. 5 describes the nearest point per six beams, while Algorithm 1 refers to every sixth point. We retain the nearest eligible point in each group of six original slots. A missing beam leaves a hole. Eligible base-frame points lie in the forward half-plane at distance strictly below 5 m.
 
@@ -98,7 +98,7 @@ The obstacle term alone is −20. The positive heading term explains why the tot
 
 ## 6. What PPO learns and what gets saved
 
-[train.train](train.py) connects Gymnasium to SB3. [ppo_config.py](ppo_config.py) records the effective settings. The reader example uses [experiment.py](../examples/ppo_1024/experiment.py) for its shorter budget. In SB3 2.9.2, follow `OnPolicyAlgorithm.collect_rollouts`, `RolloutBuffer.compute_returns_and_advantage` and `PPO.train` in the installed library.
+[train.train](train.py) connects Gymnasium to SB3. [ppo_config.py](ppo_config.py) records the effective settings. For [§4.6.4](../../Thesis.pdf#page=74), [run.fit](../examples/ros_odom_1024/run.py) uses the environment and callback from [experiment.py](../examples/ppo_1024/experiment.py). [measure.py](../examples/ros_odom_1024/measure.py) counts changed values after each update and captures the leg 5 grids. The single-route example has its own launcher and validation route. In SB3 2.9.2, follow `OnPolicyAlgorithm.collect_rollouts`, `RolloutBuffer.compute_returns_and_advantage` and `PPO.train` in the installed library.
 
 1. Collect 512 actions across as many episodes as necessary. A terminal step cuts off future value estimates. An unfinished episode can span a rollout boundary.
 2. Use discount 0.99 and generalised advantage estimation with λ = 0.95. The advantage compares the return estimate with the critic's prediction.
@@ -110,7 +110,7 @@ The 51,200-action periodic save runs during collection, before optimisation. The
 
 ## 7. What constitutes a comparison
 
-[The manifest](evaluation_manifest.py) fixes the robot start, 25 legs and four crowd schedules. [Geometry qualification](qualify_geometry.py) budgets 25 × 60 = 1,500 s of walking per round. [Asset checks](usd_assets.py) cover referenced USD dependencies. [Provenance](provenance.py) links a final checkpoint to training records. Requalify after changing any package file, including comments, because receipts compare file bytes.
+[The manifest](evaluation_manifest.py) fixes the robot start, 25 legs and four crowd schedules. [Geometry qualification](qualify_geometry.py) budgets 25 × 60 = 1,500 s of walking per round. [Asset checks](usd_assets.py) cover referenced USD dependencies. [Provenance](provenance.py) links a final checkpoint to training records. Receipts compare the bytes of the Python modules recorded by [source_state](provenance.py). Even a comment in one of those modules changes its hash. Markdown edits alone do not change these hashes. Check the Git revision and working tree separately.
 
 [Sequential evaluation](sequential.py) keeps the actual pose, clock, crowd and scan history across a successful switch. It restarts the leg timer, route projection and distance reference. One failure stops that round. If leg 2 fails after one arrival, 23 targets remain unattempted. The [report](reporting.py) uses 100 scheduled slots for coverage, attempts for failure rates and successful segments for travel metrics. Across seeds, each policy contributes one estimate. A policy without arrivals contributes no travel time.
 

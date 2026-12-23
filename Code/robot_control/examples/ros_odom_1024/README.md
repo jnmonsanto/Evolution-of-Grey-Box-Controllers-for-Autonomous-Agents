@@ -82,7 +82,7 @@ The reference run used Isaac Sim 6.0.1, the bundled ROS 2 Jazzy bridge, one RTX 
 | Linked validation | 433 | Four attempts ended at the clearance limit before the first arrival. 96 scheduled targets were unattempted. |
 | Separate starts | 2,718 | All 25 attempts ended on clearance. Leg 5 stopped after 16.0 s at 0.292 m without contact. |
 
-There were no validation arrivals, contacts or timeouts. This short run checks implementation and repeatability. Formal evaluation requires the complete study protocol.
+There were no validation arrivals, contacts or timeouts. The linked rounds lasted 219, 73, 94 and 47 actions. The first separate start reproduced those first 219 actions. Keep the two totals separate. In [Table 4.8](../../../Thesis.pdf#page=73), a script chose the commands for 509 actions and reached two targets. Those arrivals belong to the simulator checks. This short PPO run checks implementation and repeatability. Formal evaluation requires the complete study protocol.
 
 ### Repeat and inspect
 
@@ -90,13 +90,14 @@ The commands below run the same three stages as [run.py](run.py) with extra meas
 
 | Thesis item | Output to inspect |
 | --- | --- |
+| [§4.3](../../../Thesis.pdf#page=63) | In the three original traces, count the reset and step records. Compare each ROS timestamp to the requested tick at 60 Hz and compare route-frame guidance with chassis pose. The 1,027 training, 437 linked and 2,743 separate-start records give 4,207 samples. Exclude the repeat. |
 | [Figure 4.7](../../../Thesis.pdf#page=74) | Training `trace.jsonl` for distance, reward and episode resets |
 | [Table 4.9](../../../Thesis.pdf#page=75) | `groups-512.json` and `groups-1024.json` for the individual updates. Compare final and initial values separately for the overall count. |
 | [Table 4.10 and Figure 4.8](../../../Thesis.pdf#page=76) | Each validation directory’s `rounds.json` for attempts, stop causes and durations |
 | [Table 4.11 and Figure 4.9](../../../Thesis.pdf#page=77) | Independent validation traces for legs 1, 5, 20 and 21 |
 | [Figure 4.10](../../../Thesis.pdf#page=78) | The independent run’s `leg5-*.npy` grids and corresponding clearance samples |
 
-[measure.py](measure.py) adds two observations to the procedure without changing the model or the physics. It counts changed scalars by network component after each update and saves the leg 5 observation grids during independent validation. On the reference server, repeating all three processes reproduced the action journals, both updates, policy, optimiser, 29 validation outcomes and 87 validation checksums. The ZIP file contains other metadata that may differ. The measurements on another processor can differ even with the same seed. Check the initial parameter fingerprint before comparing trajectories. The exact offline checks also use floating-point route projections. Run them on the collecting system if a different CPU reports a last-digit mismatch.
+[measure.py](measure.py) adds two observations to the procedure without changing the model or the physics. It counts changed scalars by network component after each update and saves the leg 5 observation grids during independent validation. On the reference server, repeating all three processes reproduced the action journals, both updates, policy, optimiser, 29 validation outcomes and 87 validation checksums. The ZIP file contains other metadata that may differ. In the independent trace, count from the reset of leg 5. The grids at indices 0, 80 and 159 precede actions 1, 81 and 160. Clearance was 30.7 cm before action 160 and 29.2 cm after it. The terminal scan did not produce another command. The measurements on another processor can differ even with the same seed. Check the initial parameter fingerprint before comparing trajectories. The exact offline checks also use floating-point route projections. Run them on the collecting system if a different CPU reports a last-digit mismatch.
 
 After the ROS setup above, run these commands on one available GPU. Each invocation starts a fresh process. For the fifth separate start, grid zero is the reset. The last grid is the terminal measurement. The penultimate grid led to the last action.
 

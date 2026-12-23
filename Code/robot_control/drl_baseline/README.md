@@ -4,7 +4,7 @@
 
 [Train PPO for 1,024 actions and reload the checkpoint](../examples/ppo_1024/README.md#run-the-experiment) · [Check the simulator without learning](../examples/ppo_1024/README.md#simulator-checks)
 
-[Read the implementation step by step](WALKTHROUGH.md) alongside Meng §§3–4 and [thesis §§4.5–4.6](../../Thesis.pdf#page=66). The walkthrough explains the two LiDAR branches, the goal coordinates, one recorded reward and how PPO updates its parameters.
+[Read the implementation step by step](WALKTHROUGH.md) alongside Meng §§3–4. In the thesis, [§4.5](../../Thesis.pdf#page=65) explains the features and [§4.6](../../Thesis.pdf#page=67) specifies the experiment. The walkthrough explains the two LiDAR branches, the goal coordinates, one recorded reward and how PPO updates its parameters.
 
 After [setup](../examples/ppo_1024/README.md#set-up), `run.py` updates PPO after each of two 512-action rollouts within one training run. The `verify` and `verify-meng` commands only exercise the simulator. The [full protocol](#full-meng-based-hospital-run) has a separate training budget and evaluation inputs.
 
@@ -48,7 +48,7 @@ Leave the flag off for ordinary scripted qualification. Learned PPO actions, rew
 
 Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of up to five 10 Hz LiDAR scans. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
 
-The archived direct-pose replay and single-route example keep their direct-pose defaults. Use `--pose-source ground-truth` to reproduce that guidance in the main CLI. Wheel and wheel–IMU guidance are separate experiments. Match the guidance source, package and environment across training, scripted qualification and validation.
+The archived replay and single-route example keep their direct-pose defaults. Use `--pose-source ground-truth` to reproduce that guidance in the main CLI. Wheel and wheel–IMU guidance are separate experiments. Match the guidance source, package and environment across training, scripted qualification and validation.
 
 [The subscriber](ros_odometry.py) checks the frame pair, simulation timestamp and publisher count. Keep the ROS domain isolated. Use the [bundled Jazzy setup](../examples/ros_odom_1024/README.md#prepare-the-ros-environment) before `train --meng`, `evaluate --meng` or `evaluate-sequential --meng`. The latter selects the same source with and without a checkpoint. To test ROS in the standalone `verify` and `verify-meng` checks, pass `--pose-source ros-odom` explicitly. The static fixture, standalone checks and scene preparation retain their original direct default.
 
@@ -140,6 +140,7 @@ After [shared setup](../../README.md#shared-setup), run these checks from the re
 ```bash
 tests=Code/robot_control/drl_baseline/tests
 "$isaac_python" -m unittest discover -s "$tests" -v
+"$isaac_python" Code/robot_control/examples/ros_odom_1024/test_compare.py -v
 PYTHONPATH="$tests:$PYTHONPATH" "$isaac_python" -c 'from test_isaac_episode import test_authored_rtx_scan_rates; test_authored_rtx_scan_rates()'
 ```
 
@@ -156,7 +157,7 @@ PYTHONPATH="$PWD/Code/robot_control" python3 -m unittest discover \
   -s Code/robot_control/drl_baseline/tests -p test_isaac_episode.py -v
 ```
 
-The 18 December verification record covers sensor geometry, terminal conditions and paired validation on panel A. The 1,024-action run checks two PPO updates and final reload. Formal comparisons require a compatible receipt for the exact validation condition. The experiment plan distinguishes these checks from the full training budget.
+For current measurements, see [§4.6.3, simulator checks](../../Thesis.pdf#page=71) and [§4.6.4, PPO with ROS guidance](../examples/ros_odom_1024/README.md#current-server-measurements). The 18 December verification record covers sensor geometry, terminal conditions and paired validation on panel A. The 18 December direct-pose run checked two PPO updates and final reload with a different guidance source. Formal comparisons require a compatible receipt for the exact validation condition. The experiment plan distinguishes these checks from the full training budget.
 
 ## Meng reproduction experiment setup
 
@@ -177,7 +178,7 @@ writer. See [Meng et al., §§3–4, Figures 2 and 6, and Tables 1 and 5](https:
 | LiDAR | Keep Meng’s ranked 80×80 raster and half-second window. Five scans at 10 Hz span 0.4 s. This matches the frame count in Meng Table 6. The paper does not specify the rate for that condition. The full-circle A1M8 model replaces the initial forward-facing Hokuyo approximation. |
 | Network | Conv32→Conv64→EMA→4×4 pooling gives 1,024 features. Conv32→two residual MBConv blocks→one CBAM→4×4 pooling→FC256 gives 256. Goal FC64→FC64 gives 64. Project all 1,344 to 256 shared features, then use an actor hidden width of 256 and critic hidden width of 128. Use SB3 Gaussian PPO and recorded local choices for pooling and stride. GroupNorm and a deterministic feature path keep rollout and optimization likelihoods consistent at fixed weights. |
 | PPO and rewards | Preserve the four reward terms. Use Table 1's 512,000 steps per seed, rollout 512, batch 128, ten epochs, discount 0.99, entropy 0, value coefficient 0.5 and LR 0.001. Use GAE λ = 0.95 and clipping 0.2. Use 0.0003 beginning with the PPO update at 256,000 actions. The milestone is an Isaac choice. |
-| Evaluation | Use four rounds of 25 ordered targets and pair each round across policies. Two scripted runs on an earlier package matched on panel A. The legacy independent-route runner remains a diagnostic. |
+| Evaluation | Use four rounds of 25 ordered targets and pair each round across policies. Two [scripted ROS runs](../../Thesis.pdf#page=73) on panel A each reached two targets in 509 actions. The four linked rounds with the reloaded PPO policy took 433 actions and reached none. The 25 separate starts are diagnostic. |
 
 Run populated verification before training. From the repository root, use the [ROS environment](../examples/ros_odom_1024/README.md#prepare-the-ros-environment) and a fresh Kit directory.
 

@@ -44,11 +44,11 @@ Complete [ROS setup](robot_control/examples/ros_odom_1024/README.md#prepare-the-
 
 | Reported measurement | Result | PDF |
 | --- | --- | --- |
-| Training | 1,024 actions, two updates, 607,281 of 609,516 parameters changed overall | [Figure 4.7 and Table 4.9](Thesis.pdf#page=74) |
+| Training | 1,024 actions, two updates, 607,281 of 609,516 parameters changed overall | [Figure 4.7](Thesis.pdf#page=74) and [Table 4.9](Thesis.pdf#page=75) |
 | Linked validation | Four rounds, 433 actions, 96 targets left unattempted | [Table 4.10 and Figure 4.8](Thesis.pdf#page=76) |
-| Separate starts | 25 attempts, 2,718 actions. Leg 5 stopped after 16.0 s at 29.2 cm clearance. | [Table 4.11 and Figures 4.9–4.10](Thesis.pdf#page=77) |
+| Separate starts | 25 attempts, 2,718 actions. Leg 5 stopped after 16.0 s at 29.2 cm clearance. | [Table 4.11 and Figure 4.9](Thesis.pdf#page=77) · [Figure 4.10](Thesis.pdf#page=78) |
 
-All 29 attempts ended at the clearance threshold. The policy reached no target and made no physical contact. Both procedures include the first encounter. The short run checks training and reloading. The full performance study remains open.
+All 29 attempts ended at the clearance threshold. The policy reached no target and made no physical contact. The first separate start repeated the 219 actions of linked round 1. Report the two procedures separately. The short run checks training and reloading. The full performance study remains open.
 
 ## Replay the archived direct-pose run
 
@@ -79,7 +79,7 @@ Look for `PPO_EXAMPLE_COMPLETE` and `Verified ground-truth`. The offline check v
 
 ## Simulator checks without learning
 
-These optional commands exercise the test room and hospital independently. Despite the module name `drl_baseline.train`, neither command starts PPO or writes a checkpoint.
+These optional commands exercise the test room and hospital independently using direct pose. For [the ROS checks](robot_control/examples/ros_odom_1024/README.md#prepare-the-ros-environment), load Jazzy and explicitly pass `--pose-source ros-odom` to both probes. Despite the module name `drl_baseline.train`, neither command starts PPO or writes a checkpoint.
 
 ```bash
 "$isaac_python" -m drl_baseline.train verify --test-room --gpu 0 --portable-root "$work/room"
