@@ -450,7 +450,7 @@ class CheckpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
             args = ["train", "train", "--portable-root", directory, "--output", str(output),
-                    "--seed", "4", "--episode-steps", "8"]
+                    "--seed", "4", "--episode-steps", "8", "--device", "cpu"]
             app = SimpleNamespace(close=lambda **_: None)
             backend = SimpleNamespace(close=lambda: None)
             with (patch.dict(sys.modules, isaacsim=SimpleNamespace(SimulationApp=lambda _: app)),
@@ -491,11 +491,12 @@ class CommandLineWiringTests(unittest.TestCase):
         (root / f"{name}-receipt.json").write_text(json.dumps(replay_receipt(manifest, *summaries)))
         output = root / f"{name}-evaluation"
         argv = ["train", "evaluate-sequential", "--meng", "--evaluation-manifest", str(root / f"{name}.json"),
-                "--pose-source", "ground-truth",  # Match this historical direct-pose receipt.
+                "--pose-source", "ground-truth", "--device", "cpu",  # Match this historical direct-pose receipt.
                 "--checkpoint", str(root / "turtlebot4_ppo.zip"), "--asset-lock", str(root / "assets.json"),
                 "--replay-receipt", str(root / f"{name}-receipt.json"),
                 "--portable-root", str(root / "kit"), "--output", str(output)]
-        policy = SimpleNamespace(num_timesteps=ACTIONS, seed=10,
+        policy = SimpleNamespace(num_timesteps=ACTIONS, seed=10, device="cpu",
+                                 policy=SimpleNamespace(parameters=lambda: ()),
                                  predict=lambda observation, deterministic: ([0, 0], None))
         application = SimpleNamespace(close=lambda **_: None)
         with (patch.dict(sys.modules, isaacsim=SimpleNamespace(SimulationApp=lambda _: application)),

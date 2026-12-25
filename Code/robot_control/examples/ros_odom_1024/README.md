@@ -1,6 +1,14 @@
 # Train and validate PPO with /turtlebot4/odom
 
-This is the procedure for [§4.6.4 of the 23 December thesis](../../../Thesis.pdf#page=74). Run [setup](#prepare-the-ros-environment) followed by [the measurement commands](#repeat-and-inspect) for a fresh 1,024-action training run and both validation procedures. The [archived replay](../thesis_4_4_4/README.md) supplies routes and pedestrian paths. The current procedure trains its own policy from seed 10 and reloads that policy for validation. The [single-route example](../ppo_1024/README.md) generates a separate case.
+Fresh training, checkpoint verification and inference use CUDA on the physical card selected with `--gpu N`. The process checks the UUID and the placement of all parameters. Use distinct cards, ROS domains and output directories for concurrent trials. Repeating a seed on GPU can yield different policies. Keep every result and check the recorded device and parameter digests.
+
+For [§4.6.4](../../../Thesis.pdf#page=74), complete [setup](#prepare-the-ros-environment) and follow [Repeat and inspect](#repeat-and-inspect). The two trials use the same fixed schedule and seed 10. Each trains its own policy and reloads that policy for validation. The [archived replay](../thesis_4_4_4/README.md) supplies the validation panel and reference inputs. The [single-route example](../ppo_1024/README.md) generates a separate case. To reproduce the earlier CPU procedure, omit `--fixed-schedule` and add `--device cpu` to each training and validation invocation.
+
+## Matched CUDA checks
+
+For a matched pair, use two shells with different available physical cards, ROS domains and fresh work directories. Run the shared setup in each shell. Choose the GPU before the ROS checks, then use the same card throughout each trial. The [schedule](schedule.json.gz) supplies only robot starts, routes, pedestrian states, paths and seeds. Each policy samples its own actions. Exhaustion stops the matched trial. The [measurement commands](#repeat-and-inspect) enable this mode with `--fixed-schedule` during training.
+
+Use the CUDA device recorded in each summary, the action and walker journals, the update digests and the per-attempt records to check repeatability. A matching count of changes alone cannot establish equal weights. The full trainer samples new routes online.
 
 ## What changes during one decision
 
@@ -15,34 +23,35 @@ The topic and the scoring pose both originate in Isaac’s chassis motion. This 
 
 ## Prepare the ROS environment
 
-Run the [shared setup](../../../README.md#shared-setup) in a clean Bash shell at the repository root. Keep the same shell and use the Jazzy libraries bundled with Isaac Sim 6.0.1. Avoid mixing a second ROS installation into this process. Choose an unused domain on this host. The example uses 71.
+Run the [shared setup](../../../README.md#shared-setup) in a clean Bash shell at the repository root. Keep the same shell and use the Jazzy libraries bundled with Isaac Sim 6.0.1. Avoid mixing a second ROS installation into this process. Choose an available GPU and an unused domain on this host. Change `gpu=0` in the second shell, for example to `gpu=1`.
 
 ```bash
 rosroot="$(dirname "$isaac_python")/exts/isaacsim.ros2.core/jazzy"
 export ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-export ROS_DOMAIN_ID=71 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+gpu=0
+export ROS_DOMAIN_ID=$((71 + gpu)) ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 export ROS_LOG_DIR="$work/roslogs"
 export LD_LIBRARY_PATH="$rosroot/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export PYTHONPATH="$PYTHONPATH:$rosroot/rclpy"
 runner="$PWD/Code/robot_control/examples/ros_odom_1024"
 "$isaac_python" -m drl_baseline.train verify --test-room --pose-source ros-odom \
-  --gpu 0 --portable-root "$work/room-ros"
+  --gpu "$gpu" --portable-root "$work/room-ros"
 "$isaac_python" -m drl_baseline.train verify-meng --pose-source ros-odom \
-  --gpu 0 --portable-root "$work/hospital-ros"
+  --gpu "$gpu" --portable-root "$work/hospital-ros"
 ```
 
 These two checks exercise physics without learning. The same ROS setup applies to the [full training and validation commands](../../drl_baseline/README.md#full-meng-based-hospital-run). The full study has its own manifests, qualification requirements and budget.
 
 ## Run three fresh processes
 
-Each output directory must be new. Use only a trusted local training directory for checkpoint loading. The default here is `ros-odom`. The control below selects `ground-truth` explicitly. Run one procedure at a time on the same GPU.
+This optional comparison uses the original short input sequence with online extensions. For the reported pair, go directly to [Repeat and inspect](#repeat-and-inspect). Each output directory must be new. Use only a trusted local training directory for checkpoint loading. The default here is `ros-odom`. The control below selects `ground-truth` explicitly. Run one procedure at a time on the same GPU.
 
 ```bash
 run_condition() {
   local name="$1" source="$2"
-  "$isaac_python" "$runner/run.py" train --pose-source "$source" --output "$work/$name"
+  "$isaac_python" "$runner/run.py" train --gpu "$gpu" --pose-source "$source" --output "$work/$name"
   for mode in linked independent; do
-    "$isaac_python" "$runner/run.py" "$mode" --pose-source "$source" \
+    "$isaac_python" "$runner/run.py" "$mode" --gpu "$gpu" --pose-source "$source" \
       --training "$work/$name" --output "$work/$name-$mode"
   done
   "$isaac_python" "$runner/compare.py" "$work/$name" \
@@ -54,11 +63,11 @@ run_condition ros ros-odom
 run_condition direct ground-truth
 ```
 
-[run.py](run.py) verifies the archived input hashes, USD dependency lock, hospital configuration, 34 pedestrians and validation panel A. It reuses the original Gym environment, schedule and update callback. CPU PPO starts at seed 10 with two 512-action rollouts. The two validation processes load the new checkpoint, check the source and fingerprints, then execute deterministic actions. They never update the network. The reserved test set is outside this procedure.
+[run.py](run.py) verifies the archived input hashes, USD dependency lock, hospital configuration, 34 pedestrians and validation panel A. It reuses the original Gym environment, schedule and update callback. PPO starts at seed 10 with two 512-action rollouts. The two validation processes load the new checkpoint, check the source and fingerprints, then execute deterministic actions. They never update the network. The reserved test set is outside this procedure.
 
 ## Read the evidence
 
-- **Training.** The first three starts use the archived robot routes and pedestrian schedules. PPO draws every action. A longer episode uses seeded online path renewal after the recorded prefix. Any additional episode uses the usual seeded sampler with held-out endpoints excluded. See `extensions` in `summary.json`. Count a final partial episode separately. Compare the same episode and local action index, since a different ending shifts all subsequent resets.
+- **Training.** In the matched trials, the fixed schedule supplies all eight starts. In the optional comparison above, the first three starts use the archived robot routes and pedestrian schedules. PPO draws every action. A longer episode uses seeded online path renewal after the recorded prefix. Any additional episode uses the usual seeded sampler with held-out endpoints excluded. See `extensions` in `summary.json`. Count a final partial episode separately. Compare the same episode and local action index, since a different ending shifts all subsequent resets.
 - **Updates.** `config.json` holds the effective settings. `updates.json` records losses, update digests and changed encoder and output parameters. The overall count in `summary.json` compares every final trainable scalar directly with its initial value. The runner checks all named parameters, 80 Adam steps and 16 deterministic command pairs after reload. ZIP metadata can vary. Compare policy fingerprints separately.
 - **Validation.** `rounds.json` retains attempted and unattempted targets, distances, contact bodies and trace digests. Linked validation has four rounds of 25 scheduled targets. A failure ends a round. Independent validation restarts on each leg with the first crowd and the original start-clearance rule. Keep the procedures separate. A contact can coincide with a clearance breach. Count that ending once under contact.
 - **Trace.** Each `trace.jsonl` reset or target event precedes the next decision. A step row pairs the executed command with the resulting pose, sub-goal, reward terms and flags. `truth` is Isaac x, y, z, yaw. `guidance` is x, y, yaw in the route frame. ROS rows include the raw planar pose, tick, timestamp, sample count and separate reward target. The compressed training journal also records each walker’s six positions per step.
@@ -74,15 +83,15 @@ The JSON keys `thesis` and `initial_matches_thesis` in [compare.py](compare.py) 
 
 ## Current server measurements
 
-The reference run used Isaac Sim 6.0.1, the bundled ROS 2 Jazzy bridge, one RTX 5090, CPU PPO and seed 10. Training used the three supplied routes, 34 walkers and all 133 continuation paths. No extra path or reset was needed. All 1,027 training samples and 3,180 validation samples matched the requested physics tick to the nearest nanosecond. Horizontal position matched the chassis in the route frame. The largest absolute yaw difference was approximately 0.00000515 rad.
+Two 1,024-action trials ran in parallel on separate GPUs with Isaac Sim 6.0.1, the bundled ROS 2 Jazzy bridge and CUDA PPO. Each used seed 10, eight episode starts, 34 pedestrians, 272 initial paths and 86 continuations. All 5,269 odometry samples per trial matched the requested physics tick to the nearest nanosecond. Horizontal position matched the chassis in the route frame. The largest absolute yaw difference was approximately 8.27 × 10⁻⁶ rad.
 
-| Procedure | Actions | What happened |
+| Procedure | Actions per trial | Outcome per trial |
 |---|---:|---|
-| Training | 1,024 | Clearance after 216, deadline after another 600, 208 actions of an unfinished episode. Two updates changed 607,281 of 609,516 values overall. |
-| Linked validation | 433 | Four attempts ended at the clearance limit before the first arrival. 96 scheduled targets were unattempted. |
-| Separate starts | 2,718 | All 25 attempts ended on clearance. Leg 5 stopped after 16.0 s at 0.292 m without contact. |
+| Training | 1,024 | Seven episodes ended on clearance. Episode 8 was unfinished after 61 actions. Two updates changed 607,123 of 609,516 parameters overall. |
+| Linked validation | 822 | The four rounds stopped on clearance after 240, 443, 94 and 45 actions. No target was reached and 96 were unattempted. |
+| Separate starts | 3,386 | Two arrivals, 22 clearance stops, one contact and no timeouts. The robot reached targets 2 and 3 and touched the stairs on leg 6. |
 
-There were no validation arrivals, contacts or timeouts. The linked rounds lasted 219, 73, 94 and 47 actions. The first separate start reproduced those first 219 actions. Keep the two totals separate. In [Table 4.8](../../../Thesis.pdf#page=73), a script chose the commands for 509 actions and reached two targets. Those arrivals belong to the simulator checks. This short PPO run checks implementation and repeatability. Formal evaluation requires the complete study protocol.
+The first separate start repeated the 240 actions of linked round 1. Keep the two totals separate. In [Table 4.8](../../../Thesis.pdf#page=73), a script chose the commands for 509 actions and reached two targets. Those arrivals belong to the simulator checks. The short PPO trials check implementation and repeatability. Formal evaluation requires the complete study protocol.
 
 ### Repeat and inspect
 
@@ -90,21 +99,21 @@ The commands below run the same three stages as [run.py](run.py) with extra meas
 
 | Thesis item | Output to inspect |
 | --- | --- |
-| [§4.3](../../../Thesis.pdf#page=63) | In the three original traces, count the reset and step records. Compare each ROS timestamp to the requested tick at 60 Hz and compare route-frame guidance with chassis pose. The 1,027 training, 437 linked and 2,743 separate-start records give 4,207 samples. Exclude the repeat. |
+| [§4.3](../../../Thesis.pdf#page=63) | In the three original traces, count the reset and step records. Compare each ROS timestamp to the requested tick at 60 Hz and compare route-frame guidance with chassis pose. The 1,032 training, 826 linked and 3,411 separate-start records give 5,269 samples per trial. |
 | [Figure 4.7](../../../Thesis.pdf#page=74) | Training `trace.jsonl` for distance, reward and episode resets |
 | [Table 4.9](../../../Thesis.pdf#page=75) | `groups-512.json` and `groups-1024.json` for the individual updates. Compare final and initial values separately for the overall count. |
 | [Table 4.10 and Figure 4.8](../../../Thesis.pdf#page=76) | Each validation directory’s `rounds.json` for attempts, stop causes and durations |
-| [Table 4.11 and Figure 4.9](../../../Thesis.pdf#page=77) | Independent validation traces for legs 1, 5, 20 and 21 |
+| [Table 4.11 and Figure 4.9](../../../Thesis.pdf#page=77) | Independent validation traces for legs 1, 2, 5 and 6 |
 | [Figure 4.10](../../../Thesis.pdf#page=78) | The independent run’s `leg5-*.npy` grids and corresponding clearance samples |
 
-[measure.py](measure.py) adds two observations to the procedure without changing the model or the physics. It counts changed scalars by network component after each update and saves the leg 5 observation grids during independent validation. On the reference server, repeating all three processes reproduced the action journals, both updates, policy, optimiser, 29 validation outcomes and 87 validation checksums. The ZIP file contains other metadata that may differ. In the independent trace, count from the reset of leg 5. The grids at indices 0, 80 and 159 precede actions 1, 81 and 160. Clearance was 30.7 cm before action 160 and 29.2 cm after it. The terminal scan did not produce another command. The measurements on another processor can differ even with the same seed. Check the initial parameter fingerprint before comparing trajectories. The exact offline checks also use floating-point route projections. Run them on the collecting system if a different CPU reports a last-digit mismatch.
+[measure.py](measure.py) adds two observations to the procedure without changing the model or the physics. It counts changed scalars by network component after each update and saves the leg 5 observation grids during independent validation. Both trials matched on all 1,024 actions, both update checksums, 29 validation outcomes and 87 paired validation checksums. The policy and optimiser files inside the two checkpoints differed at the byte level. In the independent trace, count from the reset of leg 5. The grids at indices 0, 117 and 233 precede actions 1, 118 and 234. Clearance was 38.0 cm before action 234 and 25.1 cm after it. The terminal scan did not produce another command. The measurements on another processor can differ even with the same seed. Check the initial parameter fingerprint before comparing trajectories. The exact offline checks also use floating-point route projections. Run them on the collecting system if a different CPU reports a last-digit mismatch.
 
-After the ROS setup above, run these commands on one available GPU. Each invocation starts a fresh process. For the fifth separate start, grid zero is the reset. The last grid is the terminal measurement. The penultimate grid led to the last action.
+After ROS setup, run the following block once in each shell for the matched pair, or once in one shell for a single trial. Each invocation starts a fresh process. For the fifth separate start, grid zero is the reset. The last grid is the terminal measurement. The penultimate grid led to the last action.
 
 ```bash
-"$isaac_python" "$runner/measure.py" train --output "$work/repeat"
+"$isaac_python" "$runner/measure.py" train --fixed-schedule --gpu "$gpu" --output "$work/repeat"
 for mode in linked independent; do
-  "$isaac_python" "$runner/measure.py" "$mode" --training "$work/repeat" \
+  "$isaac_python" "$runner/measure.py" "$mode" --gpu "$gpu" --training "$work/repeat" \
     --output "$work/repeat-$mode"
 done
 "$isaac_python" "$runner/compare.py" "$work/repeat" \

@@ -17,6 +17,10 @@ ROUTE_MAX_M = 12.0
 HELD_OUT_RADIUS_M = 0.5
 
 
+class EmptySample(RuntimeError):
+    """The NavMesh returned no candidate for this draw."""
+
+
 def crowd_settings(path, scene):
     import yaml
 
@@ -132,7 +136,7 @@ class HospitalNavigation:
     def point(self, stream, agent, probabilities):
         point = self.mesh.query_random_point(stream, area_probabilities=probabilities, agent=agent)
         if point is None:
-            raise RuntimeError(f"No walkable sample for {stream}")
+            raise EmptySample(f"No walkable sample for {stream}")
         return np.array(tuple(point), dtype=float)
 
     def path(self, start, end, agent):
@@ -151,10 +155,17 @@ class HospitalNavigation:
         # The previous target anchors a linked leg. During training both endpoints are sampled
         # afresh.
         fixed_start = start
-        for _ in range(500):
-            start = (self.point(stream, self.robot, self.walk_probabilities)
-                     if fixed_start is None else np.asarray(fixed_start, dtype=float))
-            end = self.point(stream, self.robot, self.walk_probabilities)
+        for attempt in range(500):
+            try:
+                start = (self.point(stream, self.robot, self.walk_probabilities)
+                         if fixed_start is None else np.asarray(fixed_start, dtype=float))
+                end = self.point(stream, self.robot, self.walk_probabilities)
+            except EmptySample:
+                # A missing candidate consumes one attempt. Do not change validation or crowd draws.
+                if stream != "robot_train":
+                    raise
+                print(f"Empty NavMesh sample for {stream} at attempt {attempt + 1}/500", flush=True)
+                continue
             if np.linalg.norm(end[:2] - start[:2]) < ROUTE_MIN_M:
                 continue
             if endpoint_conflict(start, end, held_out, include_reverse=include_reverse):

@@ -121,7 +121,14 @@ export PYTHONPATH="$PWD/Code/robot_control:$deps:$torch_bundle${PYTHONPATH:+:$PY
 
 Use an Isaac-compatible environment if your installation stores PyTorch
 elsewhere. The displayed `train` command runs a separately authorized
-legacy static smoke on CPU. For the populated hospital use the [short example](../examples/ppo_1024/README.md).
+legacy static smoke with CUDA. By default, `--gpu N` selects both Isaac and
+`cuda:N` for policy updates, reload and inference. Do not mask the GPU list.
+The runtime compares the CUDA UUID to the physical index and checks every
+policy parameter. A mismatch or a fallback to CPU stops the job. To inspect
+an older CPU run, request `--device cpu` explicitly. Simulator checks with
+scripted commands never start an optimiser. Run independent seeds in separate
+processes on different cards with distinct ROS domains and portable roots.
+One process trains one policy. For the populated hospital use the [short example](../examples/ppo_1024/README.md).
 
 The room fixture uses the same TurtleBot and a floor and wall for physical contact checks. The hospital check uses the saved scene and fails if its environment collision geometry cannot resolve. Static fixture training reruns its hospital check before collecting a rollout. Run populated verification separately before using the Meng training mode. The integration run saves a checkpoint, reloads it and executes a fresh Isaac step. The short rollout measures integration only. A longer run needs a reviewed scenario set and evaluation protocol.
 
@@ -178,7 +185,7 @@ writer. See [Meng et al., §§3–4, Figures 2 and 6, and Tables 1 and 5](https:
 | LiDAR | Keep Meng’s ranked 80×80 raster and half-second window. Five scans at 10 Hz span 0.4 s. This matches the frame count in Meng Table 6. The paper does not specify the rate for that condition. The full-circle A1M8 model replaces the initial forward-facing Hokuyo approximation. |
 | Network | Conv32→Conv64→EMA→4×4 pooling gives 1,024 features. Conv32→two residual MBConv blocks→one CBAM→4×4 pooling→FC256 gives 256. Goal FC64→FC64 gives 64. Project all 1,344 to 256 shared features, then use an actor hidden width of 256 and critic hidden width of 128. Use SB3 Gaussian PPO and recorded local choices for pooling and stride. GroupNorm and a deterministic feature path keep rollout and optimization likelihoods consistent at fixed weights. |
 | PPO and rewards | Preserve the four reward terms. Use Table 1's 512,000 steps per seed, rollout 512, batch 128, ten epochs, discount 0.99, entropy 0, value coefficient 0.5 and LR 0.001. Use GAE λ = 0.95 and clipping 0.2. Use 0.0003 beginning with the PPO update at 256,000 actions. The milestone is an Isaac choice. |
-| Evaluation | Use four rounds of 25 ordered targets and pair each round across policies. Two [scripted ROS runs](../../Thesis.pdf#page=73) on panel A each reached two targets in 509 actions. The four linked rounds with the reloaded PPO policy took 433 actions and reached none. The 25 separate starts are diagnostic. |
+| Evaluation | Use four rounds of 25 ordered targets and pair each round across policies. Two [scripted ROS runs](../../Thesis.pdf#page=73) on panel A each reached two targets in 509 actions. In each PPO trial the four linked rounds took 822 actions and reached no target. From 25 separate starts, the reloaded policy reached targets 2 and 3. |
 
 Run populated verification before training. From the repository root, use the [ROS environment](../examples/ros_odom_1024/README.md#prepare-the-ros-environment) and a fresh Kit directory.
 

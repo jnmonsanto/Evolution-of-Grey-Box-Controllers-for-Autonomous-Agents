@@ -8,7 +8,9 @@ import traceback
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gpu", type=int, default=0, help="Isaac GPU index (PPO uses CPU)")
+    parser.add_argument("--gpu", type=int, default=0, help="Physical Isaac and PPO GPU index")
+    parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda",
+                        help="Use explicit cpu only to reproduce older checks")
     parser.add_argument("--output", type=Path, required=True, help="New directory for this run")
     parser.add_argument("--pose-source", choices=("ground-truth", "wheel-imu"), default="ground-truth")
     parser.add_argument("--replay-training", type=Path,
@@ -23,6 +25,8 @@ def main():
         os.environ[name] = "4"
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from drl_baseline.train import SCENE, CROWD_CONFIG
+    from drl_baseline.compute import check_cuda, select_device
+    device = select_device(args.gpu, args.device)
     from isaacsim import SimulationApp
 
     output.mkdir(parents=True)
@@ -38,6 +42,7 @@ def main():
                              physics_gpu=args.gpu, multi_gpu=False, extra_args=extra))
     status = 1
     try:
+        check_cuda(device)
         from drl_baseline.isaac_episode import IsaacEpisode
         from experiment import run
 
@@ -46,7 +51,7 @@ def main():
         backend = IsaacEpisode(SCENE.resolve(), max_steps=600, crowd_config=CROWD_CONFIG,
                                pose_source=args.pose_source)
         try:
-            run(backend, output, args.replay_training)
+            run(backend, output, args.replay_training, device=device)
         finally:
             backend.close()
         status = 0

@@ -84,17 +84,17 @@ The paper also mentions random sampling on p. 6. The implementation takes the ex
 
 ### A real row from the training journal
 
-In the [ROS procedure](../examples/ros_odom_1024/README.md), select the `step` with `action == 216` from the training `trace.jsonl`. On the reference server this ended episode 1. The clipped command was approximately `[-0.139640, 0.307085]`, requesting 0.2151 m/s and +0.6142 rad/s. The robot moved away from its final target. Clearance fell to 0.2898 m without physical contact. The four terms below are rounded separately.
+In both [matched CUDA trials](../examples/ros_odom_1024/README.md#repeat-and-inspect), the `step` with `action == 179` in the training `trace.jsonl` ended episode 1. The clipped command was approximately `[0.626781, -0.957269]`, requesting 0.4067 m/s and -1.9145 rad/s. The robot moved away from its final target. Clearance fell to 0.2841 m without physical contact. The four terms below are rounded separately.
 
 ```text
-progress     −0.046929
+progress     −0.029306
 obstacle    −20.000000
-rotation     −0.022834
-heading      +0.282743
-total       −19.787020
+rotation     −0.282907
+heading      −1.570796
+total       −21.883009
 ```
 
-The obstacle term alone is −20. The positive heading term explains why the total is less negative. This row's sub-goal belongs to the state after the command. To explain the input that produced the command, start with the preceding observation, or the reset observation for action one. The journal stores observation hashes. A hash can verify an input but cannot reconstruct its pixels.
+The obstacle term alone is −20. All four terms were negative. This row's sub-goal belongs to the state after the command. To explain the input that produced the command, start with the preceding observation, or the reset observation for action one. The journal stores observation hashes. A hash can verify an input but cannot reconstruct its pixels.
 
 ## 6. What PPO learns and what gets saved
 

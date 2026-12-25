@@ -1,6 +1,6 @@
 # Hospital navigation with TurtleBot 4
 
-[Interim thesis · 23 December 2026 · 84 pages](Thesis.pdf)
+[Interim thesis · 25 December 2026 · 84 pages](Thesis.pdf)
 
 The study asks how far an evolved tree can explain a robot’s choice of motion when some of its inputs come from a neural network. Section 4.6.4 (printed pp. 56–60, PDF pp. 74–78) reports the short PPO experiment. Section 5.2 describes the planned comparison with genetic programming.
 
@@ -36,19 +36,19 @@ export PYTHONPATH="$PWD/Code/robot_control:$work/deps:$bundle"
 echo "$work"
 ```
 
-Keep this shell open and choose a workflow below. GPU 0 runs the simulator. Change `--gpu 0` if needed. Repeat setup for a fresh output directory on subsequent runs.
+Keep this shell open and choose a workflow below. GPU 0 runs the simulator and fresh PPO training by default. Change `--gpu 0` to select another physical card. Keep GPU indices visible in PCI order. Use separate processes, output directories and ROS domains for concurrent runs. The archived replay retains its original device. Repeat setup for a fresh output directory on subsequent runs.
 
 ## Run the ROS experiment
 
-Complete [ROS setup](robot_control/examples/ros_odom_1024/README.md#prepare-the-ros-environment), then use the [three measurement commands](robot_control/examples/ros_odom_1024/README.md#repeat-and-inspect). The first process trains a fresh policy using the recorded routes and pedestrian paths. Each validation process loads the resulting checkpoint. The supplied direct-pose checkpoint belongs to a separate experiment.
+Complete [ROS setup](robot_control/examples/ros_odom_1024/README.md#prepare-the-ros-environment), then use the [measurement commands](robot_control/examples/ros_odom_1024/README.md#repeat-and-inspect). The two reported trials ran in parallel on separate GPUs. Each trained a fresh policy with seed 10 using the same fixed routes and pedestrian paths. Each validation process loads the resulting checkpoint. The supplied direct-pose checkpoint belongs to a separate experiment.
 
-| Reported measurement | Result | PDF |
+| Reported measurement | Result per trial | PDF |
 | --- | --- | --- |
-| Training | 1,024 actions, two updates, 607,281 of 609,516 parameters changed overall | [Figure 4.7](Thesis.pdf#page=74) and [Table 4.9](Thesis.pdf#page=75) |
-| Linked validation | Four rounds, 433 actions, 96 targets left unattempted | [Table 4.10 and Figure 4.8](Thesis.pdf#page=76) |
-| Separate starts | 25 attempts, 2,718 actions. Leg 5 stopped after 16.0 s at 29.2 cm clearance. | [Table 4.11 and Figure 4.9](Thesis.pdf#page=77) · [Figure 4.10](Thesis.pdf#page=78) |
+| Training | 1,024 actions, two updates, 607,123 of 609,516 parameters changed overall | [Figure 4.7](Thesis.pdf#page=74) and [Table 4.9](Thesis.pdf#page=75) |
+| Linked validation | Four rounds, 822 actions, 96 targets left unattempted | [Table 4.10 and Figure 4.8](Thesis.pdf#page=76) |
+| Separate starts | 25 attempts, 3,386 actions. Leg 5 stopped after 23.4 s at 25.1 cm clearance. | [Table 4.11 and Figure 4.9](Thesis.pdf#page=77) · [Figure 4.10](Thesis.pdf#page=78) |
 
-All 29 attempts ended at the clearance threshold. The policy reached no target and made no physical contact. The first separate start repeated the 219 actions of linked round 1. Report the two procedures separately. The short run checks training and reloading. The full performance study remains open.
+All four linked rounds stopped before the first target. From separate starts the robot reached targets 2 and 3, stopped on clearance 22 times and touched the stairs on leg 6. The first 240 actions occur in both procedures, so report the totals separately. The trials check training, repeatability and reloading. The full performance study remains open.
 
 ## Replay the archived direct-pose run
 
@@ -65,7 +65,7 @@ Exact replay prints `MATCH`. The following results concern only the direct-pose 
 
 ## Train PPO for 1,024 actions
 
-Run this block for **learning**. This single-route example uses the original direct chassis reading by default. Leave the pose flag unset or pass `--pose-source ground-truth`. The launcher generates the routes and crowd, then trains the adapted Meng policy on the CPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
+Run this block for **learning**. This single-route example uses the original direct chassis reading by default. Leave the pose flag unset or pass `--pose-source ground-truth`. The launcher generates the routes and crowd, then trains the adapted Meng policy on the selected GPU with seed 10. PPO updates the shared encoder, actor and critic after each 512-action rollout.
 
 ```bash
 "$isaac_python" "$example/run.py" --gpu 0 --output "$work/run" 2>&1 | tee "$work/isaac.log"

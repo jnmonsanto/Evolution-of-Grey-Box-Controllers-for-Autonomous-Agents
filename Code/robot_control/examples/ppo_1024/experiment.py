@@ -143,7 +143,9 @@ def validate(backend, model, route, output):
                 clearance_m=float(info["clearance_m"]))
 
 
-def run(backend, output, replay_training=None):
+def run(backend, output, replay_training=None, *, device):
+    from drl_baseline.compute import check_policy
+
     route = backend.evaluation_routes[0].copy()
     # In replay mode restore the geometry and pedestrian walks. The actor still draws its own
     # actions, which must agree with the recorded commands.
@@ -153,10 +155,11 @@ def run(backend, output, replay_training=None):
     schedule = StepLearningRate(STEPS)
     checks = UpdateCheck()
     try:
-        model = PPO("MultiInputPolicy", env, device="cpu", seed=SEED, learning_rate=schedule,
+        model = PPO("MultiInputPolicy", env, device=device, seed=SEED, learning_rate=schedule,
                     policy_kwargs=dict(features_extractor_class=MengFigure2Features,
                                        normalize_images=False, net_arch=dict(pi=[256], vf=[128])),
                     **{k: v for k, v in MENG_PPO.items() if k != "total_timesteps"}, verbose=1)
+        check_policy(model, device)
         save(output / "config.json", effective_config(model, schedule))
         model.learn(total_timesteps=STEPS, callback=checks)
         paths.close(complete=True)
@@ -175,7 +178,8 @@ def run(backend, output, replay_training=None):
         # Compare the trained and restored networks on the same saved batch before allowing the
         # restored actor to drive in Isaac.
         expected = model.predict(checks.inputs, deterministic=True)[0]
-        restored = PPO.load(checkpoint, device="cpu")
+        restored = PPO.load(checkpoint, device=device)
+        check_policy(restored, device)
         if restored.num_timesteps != STEPS or restored.seed != SEED:
             raise RuntimeError("Incorrect checkpoint metadata")
         restored_state = restored.policy.state_dict()
@@ -185,7 +189,7 @@ def run(backend, output, replay_training=None):
         actual = restored.predict(checks.inputs, deterministic=True)[0]
         if not np.isfinite(actual).all() or not np.array_equal(expected, actual):
             raise RuntimeError("Reloaded actions differ or are nonfinite")
-        result = dict(formal=False, pose_source=backend.pose_source, actions=STEPS, seed=SEED, updates=len(checks.updates),
+        result = dict(device=device, formal=False, pose_source=backend.pose_source, actions=STEPS, seed=SEED, updates=len(checks.updates),
                       training_paths_sha256=index["sha256"], replayed_training=replay_training is not None,
                       checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
                       identical_predictions=len(actual),

@@ -29,7 +29,7 @@ echo "$work"
 
 ## Run the experiment
 
-For training, run `run.py` directly after setup. It calls `model.learn` in [experiment.py](experiment.py) for two 512-action rollouts. Validation starts after reload and uses a separate action count. Use the same shell. Select an available GPU for simulation. PPO uses the CPU. The output directory must be new.
+For training, run `run.py` directly after setup. It calls `model.learn` in [experiment.py](experiment.py) for two 512-action rollouts. Validation starts after reload and uses a separate action count. Use the same shell. Select an available GPU with `--gpu N`. Isaac and PPO use the same physical GPU. The trainer checks the actual parameters before learning and after reload. Only use `--device cpu` for explicitly reproducing older CPU runs. The output directory must be new.
 
 ```bash
 "$isaac_python" "$example/run.py" --gpu 0 --output "$work/run" 2>&1 | tee "$work/isaac.log"

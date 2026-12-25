@@ -1,6 +1,6 @@
 # TurtleBot 4 robot control
 
-[Follow one decision through the code](drl_baseline/WALKTHROUGH.md) from the two policy inputs to the wheel speeds, four reward terms and PPO update. The worked example uses the ROS run’s first clearance stop at training action 216.
+[Follow one decision through the code](drl_baseline/WALKTHROUGH.md) from the two policy inputs to the wheel speeds, four reward terms and PPO update. The worked example follows action 179 of the two matched GPU trials. For a fresh pair of trials on separate GPUs, use the [matched CUDA checks](examples/ros_odom_1024/README.md#matched-cuda-checks). The default trainer pairs each simulator with its own CUDA policy and rejects a CPU fallback.
 
 ## Choose the interface
 

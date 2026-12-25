@@ -19,6 +19,8 @@ import time
 from pathlib import Path
 import traceback
 
+from .compute import check_cuda, check_policy, select_device
+
 # Default assets are resolved from this module so the CLI works across checkouts. Isaac imports stay
 # inside functions until the chosen mode needs a simulator.
 SCENE = (Path(__file__).resolve().parents[2]
@@ -71,6 +73,7 @@ def evaluate(backend, args, scenarios):
         from stable_baselines3 import PPO
 
         policy = PPO.load(args.checkpoint, device=args.device)
+        check_policy(policy, args.device)
 
         def predict(observation):
             return policy.predict(observation, deterministic=True)[0]
@@ -398,6 +401,7 @@ def train(backend, args, scenarios):
         policy_kwargs=policy_kwargs,
         verbose=1,
     )
+    check_policy(model, args.device)
     (args.output / "effective-config.json").write_text(
         json.dumps(effective_config(model, schedule), indent=2) + "\n")
     files = {"scene": args.scene}
@@ -452,6 +456,7 @@ def train(backend, args, scenarios):
     # training budget or the held-out scores.
     reloaded = PPO.load(checkpoint, env=env, device=args.device)
     try:
+        check_policy(reloaded, args.device)
         observation = env.reset()[0]
         action, _ = reloaded.predict(observation, deterministic=True)
         assert env.action_space.contains(action)
@@ -593,6 +598,7 @@ def evaluate_tour(backend, args, manifest, environment):
         from stable_baselines3 import PPO
 
         model = PPO.load(args.checkpoint, device=args.device)
+        check_policy(model, args.device)
         if model.num_timesteps != training_record["actions"] or model.seed != training_record["seed"]:
             raise ValueError("The checkpoint contents differ from its training record")
 
@@ -667,7 +673,8 @@ def main():
     parser.add_argument("--rollout", type=int, default=512)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--device", default="cuda",
+                        help="PPO on the selected Isaac GPU by default. Use cpu for historical checks.")
     parser.add_argument("--portable-root", type=Path, required=False)
     args = parser.parse_args()
     args.pose_source = guidance_source(args.mode, args.meng, args.pose_source)
@@ -820,6 +827,10 @@ def main():
         except (OSError, ValueError) as error:
             parser.error(f"Invalid scenario manifest: {error}")
 
+    try:
+        args.device = select_device(args.gpu, args.device)
+    except ValueError as error:
+        parser.error(str(error))
     from isaacsim import SimulationApp
 
     # Enable only the extra services selected by this configuration. Native chassis guidance needs
@@ -840,6 +851,7 @@ def main():
     backend = None
     exit_code = 0
     try:
+        check_cuda(args.device)
         if args.mode == "pin-assets" or args.asset_lock:
             from .usd_assets import fingerprint
 

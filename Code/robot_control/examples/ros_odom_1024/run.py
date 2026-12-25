@@ -4,6 +4,8 @@ Use a separate Isaac process and a new output directory for each procedure.
 Only route and pedestrian inputs cross from the thesis archive into training.
 """
 import argparse
+import gzip
+import hashlib
 import json
 import math
 import os
@@ -15,6 +17,24 @@ import traceback
 EXAMPLES = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(EXAMPLES / "thesis_4_4_4"), str(EXAMPLES), str(EXAMPLES.parent)]
 from records import DATA, check, read, verify
+from drl_baseline.compute import check_cuda, check_policy, select_device
+
+
+SCHEDULE = Path(__file__).with_name("schedule.json.gz")
+SCHEDULE_SHA256 = "532d740c98a7d2d9ad0581fa8c65abc5e59022a2b069525840478e7151f54806"
+
+
+def fixed_inputs(names):
+    """Supply geometry and spawn states only. Never feed an action or an ending to PPO."""
+    raw = SCHEDULE.read_bytes()
+    check(hashlib.sha256(raw).hexdigest() == SCHEDULE_SHA256, "Fixed schedule has changed")
+    data = json.loads(gzip.decompress(raw))
+    check(data["pedestrians"] == list(names), "Fixed crowd order")
+    for number, row in enumerate(data["episodes"], 1):
+        check(row["episode"] == number and set(row) == {
+            "episode", "route_seed", "crowd_seed", "robot_start", "route", "crowd", "continuations"
+        }, "Unexpected schedule fields")
+        yield row
 
 
 def save(path, data):
@@ -30,6 +50,7 @@ class Experiment:
     def __init__(self, backend, stream, training):
         from drl_baseline.training_paths import episodes, read_index
         self.backend, self.stream = backend, stream
+        self.fixed = False
         self.inputs = episodes(DATA) if training else None
         self.steps = self.starts = 0
         self.extensions = []
@@ -61,13 +82,15 @@ class Experiment:
         """Restore matched starting conditions while letting PPO draw every action anew."""
         row = next(self.inputs, None)
         if row is None:
+            check(not self.fixed, "Fixed episode schedule exhausted")
+            self.in_episode = 0
             # A different policy may finish more episodes than the archived one did.
             self.extensions.append(dict(episode=self.starts + 1, new_episode=True))
             self.starts += 1
             self.limit = None
             return self.record("reset", self.backend.reset(seed=seed, crowd_seed=crowd_seed))
         check((int(seed), crowd_seed) == (row["route_seed"], row["crowd_seed"]), "Seed stream")
-        self.limit = len(row["steps"])
+        self.limit = None if self.fixed else len(row["steps"])
         return self.start_round(row["robot_start"], row["crowd"], crowd_seed,
                                 row["route"], row["continuations"])
 
@@ -112,7 +135,7 @@ class Experiment:
         return result
 
 
-def fit(world, output):
+def fit(world, output, device):
     """Use the original network, schedule, Gym interface and update instrumentation."""
     import numpy as np
     import torch
@@ -127,12 +150,13 @@ def fit(world, output):
     env = Monitor(Hospital(world, paths), filename=str(output / "episodes"))
     schedule, checks = StepLearningRate(STEPS), UpdateCheck()
     try:
-        model = PPO("MultiInputPolicy", env, device="cpu", seed=SEED, learning_rate=schedule,
+        model = PPO("MultiInputPolicy", env, device=device, seed=SEED, learning_rate=schedule,
                     policy_kwargs=dict(features_extractor_class=MengFigure2Features,
                                        normalize_images=False, net_arch=dict(pi=[256], vf=[128])),
                     **{k: v for k, v in MENG_PPO.items() if k != "total_timesteps"}, verbose=1)
+        check_policy(model, device)
         config = effective_config(model, schedule)
-        check(config == read("effective-config.json"), "PPO settings differ")
+        check(config == dict(read("effective-config.json"), device=device), "PPO settings differ")
         save(output / "config.json", config)
         before = weights(model)
         model.learn(total_timesteps=STEPS, callback=checks)
@@ -146,7 +170,8 @@ def fit(world, output):
         checkpoint = output / "turtlebot4_ppo.zip"
         model.save(checkpoint)
         np.savez(output / "inputs.npz", **checks.inputs)
-        restored = PPO.load(checkpoint, device="cpu")
+        restored = PPO.load(checkpoint, device=device)
+        check_policy(restored, device)
         check(fingerprint(weights(restored)) == fingerprint(after), "Reload changed weights")
         check(restored.num_timesteps == STEPS and restored.seed == SEED, "Checkpoint metadata")
         commands = model.predict(checks.inputs, deterministic=True)[0]
@@ -175,11 +200,15 @@ def validate(world, panel, args):
 
     record = json.loads((args.training / "summary.json").read_text())
     checkpoint = args.training / "turtlebot4_ppo.zip"
+    trained_on = record.get("device", "cpu")
     check(record["mode"] == "train" and record["pose_source"] == args.pose_source
+          and trained_on.split(":")[0] == args.device.split(":")[0]
           and record["actions"] == 1024 and record["checkpoint"] == file_sha256(checkpoint)
-          and json.loads((args.training / "config.json").read_text()) == read("effective-config.json"),
+          and json.loads((args.training / "config.json").read_text()) ==
+          dict(read("effective-config.json"), device=trained_on),
           "Training procedure, source, settings or checkpoint mismatch")
-    model = PPO.load(checkpoint, device="cpu")
+    model = PPO.load(checkpoint, device=args.device)
+    check_policy(model, args.device)
     check(model.num_timesteps == 1024 and model.seed == 10
           and fingerprint(weights(model)) == record["final"], "Unexpected policy")
 
@@ -201,6 +230,10 @@ def main():
     parser.add_argument("mode", choices=["train", "linked", "independent"])
     parser.add_argument("--pose-source", choices=["ros-odom", "ground-truth"], default="ros-odom")
     parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda",
+                        help="Train and reload on the Isaac GPU. Use cpu for historical reproduction.")
+    parser.add_argument("--fixed-schedule", action="store_true",
+                        help="Use the complete seed-10 training inputs and fail on exhaustion")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--training", type=Path, help="Trusted local train output for validation")
     args = parser.parse_args()
@@ -209,6 +242,9 @@ def main():
         parser.error("Use a nonnegative GPU index, new output directory and normal Python mode")
     if (args.mode == "train") != (args.training is None):
         parser.error("Supply --training only for linked or independent validation")
+    if args.fixed_schedule and (args.mode != "train" or args.pose_source != "ros-odom"):
+        parser.error("Use --fixed-schedule only for ROS training")
+    args.device = select_device(args.gpu, args.device)
     verify()
     for name in ("OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "MKL_NUM_THREADS"):
         os.environ[name] = "4"
@@ -228,6 +264,7 @@ def main():
                              active_gpu=args.gpu, physics_gpu=args.gpu, multi_gpu=False, extra_args=extra))
     status = 1
     try:
+        check_cuda(args.device)
         from drl_baseline.isaac_episode import IsaacEpisode, SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ
         from drl_baseline.usd_assets import fingerprint
         check((SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ) == (10, 5, 6, 60), "Timing")
@@ -243,8 +280,15 @@ def main():
             check(len(backend.pedestrians.positions) == 34, "Crowd count")
             with (args.output / "trace.jsonl").open("x") as stream:
                 world = Experiment(backend, stream, args.mode == "train")
-                metrics = fit(world, args.output) if args.mode == "train" else validate(world, panel, args)
+                if args.fixed_schedule:
+                    world.inputs.close()
+                    world.fixed = True
+                    world.inputs = fixed_inputs(backend.pedestrians.names)
+                metrics = fit(world, args.output, args.device) if args.mode == "train" else validate(world, panel, args)
+                if world.fixed:
+                    metrics["schedule_sha256"] = SCHEDULE_SHA256
                 summary = dict(mode=args.mode, pose_source=args.pose_source, formal=False, seed=10,
+                               device=args.device, isaac_gpu=args.gpu,
                                **metrics, **world.summary())
             save(args.output / "summary.json", summary)
             print("COMPLETE", summary, flush=True)

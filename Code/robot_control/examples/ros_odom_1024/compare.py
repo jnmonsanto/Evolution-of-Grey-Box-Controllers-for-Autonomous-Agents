@@ -7,6 +7,7 @@ import argparse
 import base64
 import json
 import math
+import re
 from pathlib import Path
 import sys
 
@@ -121,7 +122,9 @@ def compare_training(folder):
     check(info["mode"] == "train" and info["actions"] == index["actions"] == 1024
           and info["seed"] == index["seed"] == 10 and info["pose_source"] == index["pose_source"]
           and info["checkpoint"] == file_sha256(folder / "turtlebot4_ppo.zip")
-          and get(folder, "config.json") == read("effective-config.json"), "Training inputs")
+          and re.fullmatch(r"cpu|cuda:[0-9]+", info.get("device", "cpu"))
+          and get(folder, "config.json") == dict(read("effective-config.json"), device=info.get("device", "cpu")),
+          "Training inputs")
     paths = list(episodes(folder))
     original = list(episodes(DATA))
     segments, stats = audit_trace(folder, info, [p["route"] for p in paths])
