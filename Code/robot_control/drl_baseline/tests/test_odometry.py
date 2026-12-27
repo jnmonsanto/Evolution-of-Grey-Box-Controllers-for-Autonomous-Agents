@@ -49,6 +49,9 @@ class OdometryTests(unittest.TestCase):
     def test_estimate_survives_target_switch_and_truth_disagreement(self):
         e = IsaacEpisode.__new__(IsaacEpisode)
         e.navigation = True
+        e.pedestrians = None
+        e._visible_people = []
+        e.mount_xyz = (0., 0., .2)
         e.odometry = self.make()
         e._pose = lambda: np.array([4., 2., 0., 0.])
         e.history = [(i / 10, np.empty((0, 2))) for i in range(-4, 1)]

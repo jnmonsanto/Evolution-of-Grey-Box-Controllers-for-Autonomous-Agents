@@ -396,6 +396,8 @@ class CheckpointTests(unittest.TestCase):
                 ended = self.steps == 5
                 return self.observe(), 0.5, ended, False, {
                     "time_s": self.steps / 10, "pose": np.zeros(4), "guidance_xyyaw": np.zeros(3), "reward_components": {"goal": 0.5},
+                    "reward_decision": {"visible": [4], "credit": {4: .5}},
+                    "contact_body": None, "clearance_m": float("inf"),
                     "collision": False, "contact": False, "is_success": ended, "timeout": False}
 
         def stepped_without_optimizer(model, total_timesteps, callback=None):
@@ -427,6 +429,8 @@ class CheckpointTests(unittest.TestCase):
                 train.train(StubBackend(), args, None)
             routes = [json.loads(line) for line in (output / "training-routes.jsonl").read_text().splitlines()]
             actions = (output / "training-actions.jsonl").read_text().splitlines()
+            self.assertEqual(json.loads(actions[0])["reward_decision"]["credit"], {"4": .5})
+            self.assertIsNone(json.loads(actions[0])["clearance_m"])
             # Twelve learning actions span three episodes; the reload check's reset and step are not journalled.
             self.assertEqual(([row["episode"] for row in routes], len(actions)), ([1, 2, 3], 12))
             record = json.loads((output / "checkpoint-record.json").read_text())

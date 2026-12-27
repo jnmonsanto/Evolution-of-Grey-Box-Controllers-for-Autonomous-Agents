@@ -72,6 +72,7 @@ class ClearanceTests(unittest.TestCase):
         episode = self.make_episode({0: 1.})
         episode.navigation = True
         episode.pedestrians = Mock()
+        episode.pedestrians.positions = np.empty((0, 3))
         start = episode.round_start(episode.route)
         _, info = episode.start_round(start, {}, 10, episode.route)
         self.assertEqual(episode.scan_ticks[-5:], [36, 42, 48, 54, 60])

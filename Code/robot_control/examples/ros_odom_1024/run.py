@@ -77,6 +77,8 @@ class Experiment:
                    goal_input=obs["goal"].tolist(), **extra)
         if self.ros_odom is not None:
             row.update(ros=self.ros_odom.diagnostics(), reward_goal=self.reward_progress.sub_goal.tolist())
+        if "reward_decision" in info:
+            row["reward_decision"] = info["reward_decision"]
         self.stream.write(json.dumps(row, allow_nan=False) + "\n")
         return result
 

@@ -1,6 +1,6 @@
 # Train and reload a TurtleBot 4 policy in 1,024 actions
 
-This procedure uses direct chassis guidance by default. Use [the ROS training and validation procedure](../ros_odom_1024/README.md) for the current method. Its checkpoint and results are separate.
+Fresh hospital runs use the [adapted navigation reward](../../drl_baseline/WALKTHROUGH.md#5-why-an-action-earned-its-reward). This procedure uses direct chassis guidance by default. Use [the ROS training and validation procedure](../ros_odom_1024/README.md) for the current method. Its checkpoint and results are separate.
 
 [Shared setup](#set-up) → [Train PPO and validate the checkpoint](#run-the-experiment) · [Optional simulator checks without learning](#simulator-checks)
 

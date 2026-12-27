@@ -99,6 +99,30 @@ def audit_trace(folder, summary, routes):
             timeout = len(segments[-1]) == deadline and not (arrival or hit)
             check((r["collision"], r["success"], r["timeout"]) == (hit, arrival, timeout), "Ending")
             value = 20 if arrival else -20 if timeout else 3.2 * (previous - distance)
+            parts = r["components"]
+            if "conflict" in parts or "avoidance" in parts or "reward_decision" in r:
+                # The archived four-component traces have no forecast. For fresh
+                # traces independently check its effect on the action's score.
+                decision = r.get("reward_decision")
+                check(isinstance(decision, dict) and "conflict" in parts and "avoidance" in parts,
+                      "Missing conflict diagnostics")
+                gain = previous - distance
+                local = math.dist(old_xy, old_target) - math.dist(truth[:2], old_target)
+                check(abs(gain - decision["gain"]) < 1e-12 and abs(local - decision["sub_gain"]) < 1e-12,
+                      "Incorrect movement in reward")
+                heading = decision["raw_heading"]
+                cost = bonus = 0.
+                if hit:
+                    check(parts["obstacle"] == -20., "Missing contact or clearance penalty")
+                elif not (arrival or timeout):
+                    heading = min(heading, 3.2 * max(0., min(gain, local)))
+                    cost = -3.2 * max(decision["worse"].values(), default=0.)
+                    if cost < 0:
+                        value, heading = min(value, 0.), min(heading, 0.)
+                    else:
+                        bonus = sum(decision["credit"].values())
+                check(abs(parts["heading"] - heading) < 1e-12 and parts["conflict"] == cost
+                      and parts["avoidance"] == bonus, "Adapted reward mismatch")
             # math.dist and fsum round differently from the NumPy norm and
             # sequential addition in the simulator. Allow only arithmetic roundoff.
             check(abs(previous - r["before_m"]) < 1e-12
@@ -108,6 +132,7 @@ def audit_trace(folder, summary, routes):
             if hit or arrival or timeout:
                 endings.append(count)
         previous = distance
+        old_xy, old_target = truth[:2], r["sub_goal"]
     check(count == summary["actions"] and starts == summary["starts"] and endings == summary["endings"],
           "Incomplete action trace")
     check(len(segments) == len(routes) and all(segments), "Missing segment")

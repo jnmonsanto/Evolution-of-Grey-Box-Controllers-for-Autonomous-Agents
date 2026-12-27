@@ -57,6 +57,18 @@ class TraceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             self.audit()
 
+    def test_conflict_suppresses_positive_progress_and_heading(self):
+        row = self.rows[-1]
+        row.update(truth=[.02, 0., 0., 0.], reward_goal=[.52, 0.], reward=-.32,
+                   reward_decision=dict(gain=.02, sub_gain=.02, raw_heading=.25,
+                                        worse={"3": .1}, credit={}))
+        row["components"].update(conflict=-3.2 * .1, avoidance=0., heading=0.)
+        self.audit()
+        row["components"]["goal"] = .064
+        row["reward"] += .064
+        with self.assertRaisesRegex(ValueError, "Progress"):
+            self.audit()
+
     def test_stale_stamp_is_rejected(self):
         self.rows[-1]["ros"]["stamp_ns"] = self.rows[0]["ros"]["stamp_ns"]
         with self.assertRaisesRegex(ValueError, "timestamp"):

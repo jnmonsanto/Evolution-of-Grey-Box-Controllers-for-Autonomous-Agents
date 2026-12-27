@@ -6,7 +6,7 @@ The [21 December report](https://github.com/jnmonsanto/Evolution-of-Grey-Box-Con
 
 The [data](data) directory contains the seed-10 training routes, pedestrian trajectories, checkpoint and validation records for the adapted Meng baseline. You can reconstruct the figures offline, train from the same initialisation, or drive the saved policy. The [separate worked example](../ppo_1024/README.md) generates a new case.
 
-The [archived episode](archived_episode.py) keeps the original heading tie rule, symmetric turning penalty and −20 contact cost for these replay commands and the paired odometry control. Both versions select the nearest eligible return per six beams. Fresh training follows [Meng Eqs. 8 and 9 and Eqs. 3 and 4](../../drl_baseline/WALKTHROUGH.md#5-why-an-action-earned-its-reward) for heading, distance-based obstacle costs and the signed turning threshold. Keep each experiment with its original reward definition.
+The [archived episode](archived_episode.py) keeps the original heading tie rule, symmetric turning penalty and −20 contact cost for these replay commands and the paired odometry control. Both versions select the nearest eligible return per six beams. Fresh training uses [the adapted navigation reward](../../drl_baseline/WALKTHROUGH.md#5-why-an-action-earned-its-reward) with signed turning, progress-limited heading, conflict and avoidance terms. The archive retains its original four terms. Keep each experiment with its original reward definition.
 
 ## 1. Check the measurements offline
 

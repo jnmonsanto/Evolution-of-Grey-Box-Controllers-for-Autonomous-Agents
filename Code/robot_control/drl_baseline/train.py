@@ -21,6 +21,7 @@ import traceback
 
 from .compute import check_cuda, check_policy, select_device
 from .evaluation_manifest import TARGET_DEADLINE_ACTIONS
+from .navigation_reward import REWARD_VERSION
 
 # Default assets are resolved from this module so the CLI works across checkouts. Isaac imports stay
 # inside functions until the chosen mode needs a simulator.
@@ -241,6 +242,14 @@ def verify_meng(backend):
         for _ in range(5):
             _, reward, terminated, truncated, step = backend.step([-1, 0])
             assert step["history_scans"] == 5 and np.isfinite(reward), step
+            parts = step["reward_components"]
+            assert set(parts) == {"goal", "obstacle", "rotation", "heading", "conflict", "avoidance"}
+            assert reward == sum(parts.values()) and not step["reward_decision"]["worse"]
+            assert parts["conflict"] == 0., "Holding still cannot worsen the hold forecast"
+            if not (terminated or truncated):
+                decision = step["reward_decision"]
+                cap = 3.2 * max(0., min(decision["gain"], decision["sub_gain"]))
+                assert parts["heading"] == min(decision["raw_heading"], cap)
             counts.append(backend.crowd_beams)
             if terminated or truncated:
                 break
@@ -277,7 +286,7 @@ def verify_meng(backend):
         backend._scan((x - 0.65, y, z, -backend.sweep_yaw))
         counts.append(backend.crowd_beams)
     assert max(counts) > 0, "No pedestrian returned a valid PhysX LiDAR beam"
-    print(json.dumps({"reset_scan_times_s": reset_stamps,
+    print(json.dumps({"reset_scan_times_s": reset_stamps, "reward_version": REWARD_VERSION,
                       "history_scans": step["history_scans"], "rays": len(backend.heading_beams),
                       "crowd_count": len(initial), "minimum_moved_m": float(movement.min()),
                       "pedestrian_beams": max(counts), "repeat_reset": True,
@@ -373,6 +382,8 @@ def train(backend, args, scenarios):
                     "guidance_xyyaw": info["guidance_xyyaw"].tolist(),
                     "sub_goal": backend.sub_goal.tolist(), "command": action.tolist(),
                     "reward": float(reward), "reward_components": info["reward_components"],
+                    "reward_decision": info["reward_decision"], "contact_body": info["contact_body"],
+                    "clearance_m": info["clearance_m"] if math.isfinite(info["clearance_m"]) else None,
                     "collision": bool(info["collision"]), "contact": bool(info["contact"]),
                     "success": bool(info["is_success"]), "timeout": bool(info["timeout"]),
                 }
@@ -596,6 +607,7 @@ def evaluate_tour(backend, args, manifest, environment):
                 "manifest_file_sha256": file_sha256(args.evaluation_manifest), "split": manifest.get("split"),
                 "final_test": bool(getattr(args, "final_test", False)),
                 "environment": environment, "policy": identity, "process": process_identity(),
+                "reward_version": REWARD_VERSION,
                 "trace_scope": TRACE_SCOPE, "started_utc": datetime.now(timezone.utc).isoformat(),
                 **args.evaluator_identity}
     if args.checkpoint is not None:
@@ -957,6 +969,7 @@ def main():
                     parameters["checkpoint_sha256"] = hashlib.file_digest(checkpoint_file, "sha256").hexdigest()
             recorded = scenarios
             if populated:
+                parameters["reward_version"] = REWARD_VERSION
                 parameters["crowd_count"] = len(backend.pedestrians.positions)
                 parameters["crowd_seed"] = backend.crowd_seed
                 parameters["crowd_config_sha256"] = hashlib.sha256(args.crowd_config.read_bytes()).hexdigest()

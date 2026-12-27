@@ -8,10 +8,12 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from .evaluation_manifest import inside_goal_radius
-from .floor_contacts import FLOOR, FloorSupport
+from .floor_contacts import FLOOR_MESHES, FloorSupport
 from .hospital_navigation import (CROWD_ROOT, EVALUATION_ROUTES, EVALUATION_SEED,
                                   HospitalNavigation, Pedestrians, crowd_settings)
 from .meng_lidar import A1_PROFILE, HOKUYO_PROFILE, SCAN_HZ
+from .navigation_reward import (ACTION_TICKS, ANGULAR_LIMIT, LINEAR_LIMIT, PHYSICS_HZ,
+                                NavigationReward, snapshot)
 from .observations import HISTORY_FRAMES, local_goal, scan_points, temporal_raster
 from .route_progress import RouteProgress
 from .fused_odometry import FusedOdometry, imu_quaternion, stationary_rates
@@ -22,15 +24,11 @@ from .odometry import WheelOdometry, goal_input
 ROBOT = "/root/hospital/turtlebot4"
 BASE = f"{ROBOT}/Geometry/base_link"
 SCAN = f"{BASE}/shell_link/rplidar_link/Scan"
-PHYSICS_HZ = 60
-ACTION_TICKS = 6
 # The action and scan periods coincide for the current A1 profile. Tick counters use simulation time
 # throughout.
 SCAN_TICKS = PHYSICS_HZ // SCAN_HZ
 WHEEL_RADIUS = 0.03575  # Metres from axle to tread.
 WHEEL_SEPARATION = 0.233  # Metres between left and right wheel centres.
-LINEAR_LIMIT = 0.5
-ANGULAR_LIMIT = 2.0
 SETTLE_TICKS = 30  # Half a simulated second, outside the episode clock.
 # Meng Eq. 8 with N = 60. Centre the integer indices so opposing bearings are exact negatives.
 HEADING_COUNT = 60
@@ -84,11 +82,11 @@ def heading_reward(relative_goal, beam_points):
 
 
 def reward_outcome(previous, distance, clearance, yaw_rate, contact, timeout, heading):
-    """Return the baseline reward components and Gymnasium ending flags."""
+    """Four reference terms and ending flags, before the hospital adaptation."""
     # Thesis §4.6.1 resolves simultaneous endings in this order. A collision still receives ordinary
     # progress, never a success bonus or an extra timeout penalty.
-    # A side impact can occur below the scan plane. It still ends the episode,
-    # while Meng Eq. 3 scores only the measured centre-to-obstacle distance.
+    # Keep the original range term available for reference replay. NavigationReward
+    # replaces it on any qualifying contact, including a hit below the scan plane.
     clearance_breach = clearance <= 0.3
     collision = contact or clearance_breach
     success = inside_goal_radius(distance) and not collision
@@ -113,9 +111,11 @@ class IsaacEpisode:
     reward_progress = None
     _reset_scans = HISTORY_FRAMES
     _check_floor_seams = True
-    _floor_support = None
+    _floor_supports = None
     _heading_reward = staticmethod(heading_reward)
     _reward_outcome = staticmethod(reward_outcome)
+    _adapt_navigation_reward = True
+    _reward = None
 
     def __init__(self, scene, *, max_steps=300, test_room=False, crowd_config=None, crowd_count=None, pose_source="ground-truth"):
         if pose_source == "fused":  # Compatibility with earlier launch scripts.
@@ -178,7 +178,10 @@ class IsaacEpisode:
             ):
                 raise RuntimeError("Hospital payload did not resolve with collision geometry")
             if self._check_floor_seams and not test_room:
-                self._floor_support = FloorSupport.from_stage(stage, cache)
+                self._floor_supports = {
+                    path: support for path in FLOOR_MESHES
+                    if (support := FloorSupport.from_stage(stage, cache, path)) is not None
+                }
             # Request reports on every rigid robot link so a bumper impact can end the action even
             # if the scanner looks over the obstacle.
             for prim in Usd.PrimRange(stage.GetPrimAtPath(ROBOT)):
@@ -314,9 +317,10 @@ class IsaacEpisode:
                     body = str(self.path_from_id(header.actor1 if a else header.actor0))
                     # A wheel can generate a lateral normal at a coplanar triangle seam.
                     # Check the specific collider and point. Never discard an entire header.
-                    if (body == FLOOR and self._floor_support is not None
-                            and str(self.path_from_id(header.collider1 if a else header.collider0)) == FLOOR
-                            and self._floor_support.supports(point.position)):
+                    support = self._floor_supports.get(body) if self._floor_supports else None
+                    if (support is not None
+                            and str(self.path_from_id(header.collider1 if a else header.collider0)) == body
+                            and support.supports(point.position)):
                         continue
                     self.contact = True
                     # Keep a pedestrian identifier in preference to a simultaneous static hit.
@@ -350,26 +354,32 @@ class IsaacEpisode:
         angles = angle_min + np.arange(rays) * increment
         ranges = np.full(rays, np.inf)
         self.crowd_beams = 0
+        visible = set()
         # Cast in world coordinates. Retain the original beam order for the later robot-frame
         # projection.
         for i, angle in enumerate(angles + yaw + self.sweep_yaw):
             closest = math.inf
-            crowd_hit = False
+            person = None
 
             def hit(item):
-                nonlocal closest, crowd_hit
+                nonlocal closest, person
                 body = str(item.rigid_body)
                 shape = str(item.collision)
                 # PhysX may report several shapes in any order. Keep the nearest non-robot shape and
                 # its identity together.
                 if item.distance < closest and not (self._robot_path(body) or self._robot_path(shape)):
                     closest = item.distance
-                    crowd_hit = body.startswith(CROWD_ROOT + "/") or shape.startswith(CROWD_ROOT + "/")
+                    person = next((path for path in (body, shape) if path.startswith(CROWD_ROOT + "/")), None)
                 return True
 
             self.query.raycast_all(start, (math.cos(angle), math.sin(angle), 0.0), far, hit)
             ranges[i] = closest
-            self.crowd_beams += int(crowd_hit and near <= closest <= far)
+            if person is not None and near <= closest <= far:
+                self.crowd_beams += 1
+                visible.add("/".join(person.split("/")[:3]))
+        # An occluding wall wins over a person on the same ray. Only this sweep
+        # supplies identities to the reward. The five-scan raster stays anonymous.
+        self._visible_people = sorted(self.pedestrians.names.index(path) for path in visible)
         # The same sweep has two consumers. Clearance uses even near-blind-zone hits. Policy and
         # heading use only valid returns in the instrument's nominal range.
         sensor_pose = (*self.mount_xyz[:2], self.sweep_yaw)
@@ -538,11 +548,19 @@ class IsaacEpisode:
         return self._target_observation(pose, guidance)
 
     def _target_observation(self, pose, guidance):
+        if self.navigation is not None and self._adapt_navigation_reward:
+            self._reward = NavigationReward()
+            self._before = self._reward_snapshot(pose)
         return self._observation(guidance), {
             "goal_world_xy": self.goal.copy(), "pose": pose, "guidance_xyyaw": guidance,
             "time_s": self.ticks / PHYSICS_HZ, "history_scans": len(self.history),
             "scan_time_s": self.history[-1][0],
         }
+
+    def _reward_snapshot(self, pose, penultimate=None):
+        projection = self.reward_progress if self.reward_progress is not None else self.route_progress
+        return snapshot(pose, self.sub_goal, self.distance, projection.progress, self.pedestrians,
+                        self._visible_people, pose[2] + self.mount_xyz[2], penultimate)
 
     def start_round(self, robot_start, crowd_state, continuation_seed, route, continuations=None):
         """Restore a frozen round state exactly, then apply the reset warm-up."""
@@ -605,8 +623,11 @@ class IsaacEpisode:
         self._drive(linear, angular)
         # Stage each pedestrian target before advancing PhysX. Sample odometry after motion and take
         # the new sweep on the sixth tick.
-        for _ in range(ACTION_TICKS):
+        penultimate = None
+        for tick in range(ACTION_TICKS):
             if self.pedestrians is not None:
+                if self._reward is not None and tick == ACTION_TICKS - 1:
+                    penultimate = self.pedestrians.positions.copy()
                 self.pedestrians.step(1 / PHYSICS_HZ)
             self.world.step(render=False)
             if isinstance(self.odometry, FusedOdometry):
@@ -634,6 +655,11 @@ class IsaacEpisode:
                                  self.heading_beams),
         )
         self.distance = distance
+        if self._reward is not None:
+            after = self._reward_snapshot(pose, penultimate)
+            parts, decision = self._reward.evaluate(
+                self._before, after, action, parts, collision, success, deadline)
+            self._before = after
         # The Meng deadline is part of the task. Retain the historical fixture's
         # time-limit truncation for its legacy policy and diagnostics.
         terminated = collision or success or (deadline and self.terminal_deadline)
@@ -648,6 +674,8 @@ class IsaacEpisode:
                 "timeout": deadline, "reward_components": parts,
                 "clearance_m": self.clearance, "history_scans": len(self.history),
                 "scan_time_s": self.history[-1][0]}
+        if self._reward is not None:
+            info["reward_decision"] = decision
         if self.ros_odom is not None:
             info["ros_odom"] = self.ros_odom.diagnostics()
             info["reward_sub_goal"] = reward_goal.copy()

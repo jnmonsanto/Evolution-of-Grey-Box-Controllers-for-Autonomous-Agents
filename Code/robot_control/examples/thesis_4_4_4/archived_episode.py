@@ -37,6 +37,7 @@ def archived_heading_reward(relative_goal, beam_points):
 
 
 class ArchivedEpisode(IsaacEpisode):
+    _adapt_navigation_reward = False
     _check_floor_seams = False
     _reset_scans = 1  # Reproduce the recorded single sweep at t=0, then fill on actions 1–4.
     _heading_reward = staticmethod(archived_heading_reward)

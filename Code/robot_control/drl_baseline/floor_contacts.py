@@ -1,4 +1,4 @@
-"""Identify side-normal reports at internal seams of the flat hospital floor."""
+"""Identify side-normal reports at verified seams and supported panel rims."""
 
 from collections import Counter
 from dataclasses import dataclass
@@ -7,8 +7,14 @@ import math
 import numpy as np
 
 
-# Restrict the exception to the surveyed static collider. Its name alone is insufficient.
+# Exact surveyed shapes only. Raised doorway thresholds are deliberately absent.
 FLOOR = "/root/hospital/Geo_M1_Floor23/Geo_M1_Floor/Geo_M1_Floor"
+FLOOR_MESHES = (
+    FLOOR,
+    "/root/hospital/Geo_M2_Floor6/Geo_M2_Floor/Geo_M2_Floor",
+    "/root/hospital/Geo_M2_Floor7/Geo_M2_Floor/Geo_M2_Floor",
+    "/root/hospital/Geo_M1_Floor15/Geo_M1_Floor/Geo_M1_Floor",
+)
 GROUND = "/root/hospital/GroundPlane/CollisionPlane"
 SEAM_TOLERANCE = 0.010  # m, including the contact manifold's offset from the triangle
 BOUNDARY_MARGIN = 0.020  # m, protect unsupported edges
@@ -77,11 +83,13 @@ class FloorSupport:
         return None
 
     @classmethod
-    def from_stage(cls, stage, cache):
-        """Read the composed world geometry once, before the physics callback runs."""
+    def from_stage(cls, stage, cache, path=FLOOR):
+        """Check one surveyed mesh in its own world coordinates before simulation."""
+        if path not in FLOOR_MESHES:
+            return None
         from pxr import UsdGeom, UsdPhysics
 
-        prim = stage.GetPrimAtPath(FLOOR)
+        prim = stage.GetPrimAtPath(path)
         if (not prim or not prim.IsA(UsdGeom.Mesh) or prim.HasAPI(UsdPhysics.RigidBodyAPI)
                 or not prim.HasAPI(UsdPhysics.CollisionAPI)
                 or prim.GetAttribute("physics:approximation").Get() != "none"):

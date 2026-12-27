@@ -1,10 +1,10 @@
 # TurtleBot 4 robot control
 
-[Follow one decision through the code](drl_baseline/WALKTHROUGH.md) from the two policy inputs to the wheel speeds, four reward terms and PPO update. The worked example follows action 179 of the two matched GPU trials. For a fresh pair of trials on separate GPUs, use the [matched CUDA checks](examples/ros_odom_1024/README.md#matched-cuda-checks). The default trainer pairs each simulator with its own CUDA policy and rejects a CPU fallback.
+[Follow one decision through the code](drl_baseline/WALKTHROUGH.md) from the two policy inputs to the wheel speeds, reward calculation and PPO update. The worked example follows action 179 of the two matched GPU trials. For a fresh pair of trials on separate GPUs, use the [matched CUDA checks](examples/ros_odom_1024/README.md#matched-cuda-checks). The default trainer pairs each simulator with its own CUDA policy and rejects a CPU fallback.
 
 ## Choose the interface
 
-- [Run PPO with ROS odometry](examples/ros_odom_1024/README.md) for 1,024 new actions, a separate checkpoint and both validation procedures. Fresh runs use Meng Eqs. 8 and 9 with the nearest eligible return per six beams, a signed turn threshold and distance-based obstacle costs. Each target gets 120 s. See the [network changes](drl_baseline/WALKTHROUGH.md#3-inside-the-network) before comparing with the published trials.
+- [Run PPO with ROS odometry](examples/ros_odom_1024/README.md) for 1,024 new actions, a separate checkpoint and both validation procedures. Fresh runs use Meng Eqs. 8 and 9 with the nearest eligible return per six beams, a signed turn threshold and [a six-term reward](drl_baseline/WALKTHROUGH.md#5-why-an-action-earned-its-reward) that limits positive heading by progress and scores pedestrian encounters. Each target gets 120 s. See the [network changes](drl_baseline/WALKTHROUGH.md#3-inside-the-network) before comparing with the published trials.
 - [Replay the archived 21 December run](examples/thesis_4_4_4/README.md) checks the recorded training walks and both PPO updates, then validates the saved checkpoint on 25 legs with four recorded crowds.
 - [1,024-action PPO example](examples/ppo_1024/README.md) trains, saves and reloads the adapted controller, then runs the reloaded policy on a separate route with 34 pedestrians.
 - [Repeat training on saved paths](examples/ppo_1024/README.md#repeat-training-from-recorded-paths) starts PPO from the seed and checks every action and both updates against the new recording.

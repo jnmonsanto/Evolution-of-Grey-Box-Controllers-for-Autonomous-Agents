@@ -31,7 +31,7 @@ COMPATIBILITY_POLICY = "package-module-bytes-selected-gpu-driver-and-runtime/2"
 REQUIRED_MODULES = frozenset({
     "evaluation_manifest.py", "floor_contacts.py", "hospital_navigation.py", "isaac_episode.py", "meng_lidar.py",
     "observations.py", "odometry.py", "fused_odometry.py", "policy.py", "ppo_config.py", "provenance.py", "route_progress.py",
-    "avoidance.py", "route_clearance.py", "sequential.py", "train.py", "usd_assets.py",
+    "avoidance.py", "navigation_reward.py", "route_clearance.py", "sequential.py", "train.py", "usd_assets.py",
 })
 PURPOSES = ("diagnostic", "formal")
 ROUNDS = 4
