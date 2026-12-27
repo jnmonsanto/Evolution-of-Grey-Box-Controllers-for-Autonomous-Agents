@@ -6,7 +6,7 @@ How far can we explain a robot’s motion by tracing which features an evolved t
 
 [Read the interim thesis (PDF, 84 pages)](Thesis.pdf) · 25 December 2026
 
-The TurtleBot 4 baseline adapts Meng’s PPO architecture. It uses `/turtlebot4/odom` for waypoint traversal and a lookahead of up to 0.5 m. The network receives the relative sub-goal and an 80 × 80 grid built from up to five 10 Hz LiDAR scans. Isaac’s true chassis pose supplies rewards and evaluation. The simulated odometry publisher uses chassis motion without added drift.
+The TurtleBot 4 baseline adapts Meng’s PPO architecture. It uses `/turtlebot4/odom` for waypoint traversal and a lookahead of up to 0.5 m. The network receives the relative sub-goal and an 80 × 80 grid built from five consecutive 10 Hz LiDAR scans, including at the first decision of a fresh run. The archived replay preserves its original startup. Isaac’s true chassis pose supplies rewards and evaluation. The simulated odometry publisher uses chassis motion without added drift.
 
 [Follow a decision through the code](Code/robot_control/drl_baseline/WALKTHROUGH.md) or go to [§4.6.4](Thesis.pdf#page=74) for the two 1,024-action GPU trials. Section 4.6.3 covers simulator checks and §5.2 describes the planned comparison on matched routes.
 

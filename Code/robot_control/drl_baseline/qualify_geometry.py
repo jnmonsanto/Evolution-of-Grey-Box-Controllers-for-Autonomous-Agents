@@ -31,6 +31,21 @@ def crowd_probe(backend, manifest, seconds):
     return {"manifest_sha256": manifest["sha256"], "seconds": seconds, "rounds": rounds}
 
 
+def extend_panel(backend, archived):
+    """Keep the original tour starts and paths. Add only the missing walking distance."""
+    from .evaluation_manifest import PROTOCOL, ROUND_BUDGET_S, seal, validate
+
+    rounds = []
+    for spec in archived["rounds"]:
+        paths = backend.pedestrians.plan_continuations(
+            spec["crowd"], spec["crowd_continuation_seed"], ROUND_BUDGET_S,
+            prefix=spec["continuations"])
+        rounds.append(dict(spec, continuations=paths, continuation_seconds=ROUND_BUDGET_S))
+    return validate(seal(dict(archived, protocol=PROTOCOL, rounds=rounds,
+                              manifest_id=archived["manifest_id"] + "-120s",
+                              extended_from_sha256=archived["sha256"])))
+
+
 def freeze_walks(backend, manifest, output):
     """Seal the authoritative tour with exact pedestrian continuations."""
     from .evaluation_manifest import PROTOCOL, seal, write
@@ -83,7 +98,7 @@ def course_probe(backend, routes, repeats, conservative=False, witness_dir=None)
             observation, info = backend.reset(route=candidate, crowd_seed=123456 + repeat)
             poses = [info["pose"].tolist()]
             minimum = float("inf")
-            for _ in range(600):
+            for _ in range(backend.max_steps):
                 action = route_follow_policy(observation)
                 if conservative:
                     # Deliberately slow and align more closely before moving across a corner.
@@ -104,7 +119,7 @@ def course_probe(backend, routes, repeats, conservative=False, witness_dir=None)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("probe", choices=("crowd", "course", "freeze-walks"))
+    parser.add_argument("probe", choices=("crowd", "course", "freeze-walks", "extend-validation", "extend-test"))
     parser.add_argument("--scene", required=True, type=Path)
     parser.add_argument("--crowd-config", required=True, type=Path)
     parser.add_argument("--asset-lock", required=True, type=Path)
@@ -132,7 +147,8 @@ def main():
     backend = None
     status = 1
     try:
-        from .evaluation_manifest import load
+        from .evaluation_manifest import (TARGET_DEADLINE_ACTIONS, load, load_archived_panel,
+                                          load_test_for_extension, write)
         from .isaac_episode import IsaacEpisode
         from .usd_assets import fingerprint
 
@@ -141,11 +157,16 @@ def main():
         lock = fingerprint(args.scene)
         if lock != json.loads(args.asset_lock.read_text()):
             raise ValueError("Current USD dependencies differ from the asset lock")
-        backend = IsaacEpisode(args.scene, max_steps=600, crowd_config=args.crowd_config, crowd_count=args.count)
-        if args.probe in ("crowd", "freeze-walks"):
-            manifest = load(args.input)
+        backend = IsaacEpisode(args.scene, max_steps=TARGET_DEADLINE_ACTIONS, crowd_config=args.crowd_config, crowd_count=args.count)
+        if args.probe in ("crowd", "freeze-walks", "extend-validation", "extend-test"):
+            extensions = {"extend-validation": load_archived_panel, "extend-test": load_test_for_extension}
+            manifest = extensions.get(args.probe, load)(args.input)
             if manifest["environment"]["asset_lock_sha256"] != lock["sha256"]:
                 raise ValueError("Tour and asset lock differ")
+            if args.probe in extensions:
+                write(args.output, extend_panel(backend, manifest))
+                status = 0
+                return
             if args.probe == "freeze-walks":
                 freeze_walks(backend, manifest, args.output)
                 status = 0

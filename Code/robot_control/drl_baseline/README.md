@@ -16,9 +16,11 @@ For the [archived 21 December replay](../examples/thesis_4_4_4/README.md), use `
 
 ## Reading a run
 
-Use the [episode backend](isaac_episode.py) to distinguish the policy observation from the episode ending. Each action holds forward speed in 0–0.5 m/s and yaw rate in ±2 rad/s for six 60 Hz ticks. The policy sees a ranked 80 × 80 grid of up to five 10 Hz scans in the 0.20–12 m range and a relative sub-goal. It receives no privileged pose. The [raster](observations.py) covers a 10 m square with 12.5 cm cells. Store points in each scan’s robot frame without compensating earlier scans for later motion. Ignore points outside the grid. A newer return replaces an older one in the same cell. The first reset scan has rank 1.0. With two scans their ranks are 0.8 and 1.0. Five scans span 0.4 s and use ranks from 0.2 to 1.0 within the 0.5 s window. Empty cells can include obscured objects.
+Use the [episode backend](isaac_episode.py) to distinguish the policy observation from the episode ending. Each action holds forward speed in 0–0.5 m/s and yaw rate in ±2 rad/s for six 60 Hz ticks. The policy sees a ranked 80 × 80 grid of five consecutive 10 Hz scans in the 0.20–12 m range and a relative sub-goal. It receives no privileged pose. The [raster](observations.py) covers a 10 m square with 12.5 cm cells. Store points in each scan’s robot frame without compensating earlier scans for later motion. Ignore points outside the grid. A newer return replaces an older one in the same cell. At reset the robot stays stopped and the crowd stays still. After clearing the history, the sensor takes five real sweeps on settling ticks 6, 12, 18, 24 and 30. The episode clock starts at the last sweep. The first decision and every subsequent one use ranks 0.2, 0.4, 0.6, 0.8 and 1.0 for the trailing 0.4 s. A missing, repeated or stale timestamp stops the run before the policy can act. Empty cells can include obscured objects.
 
 At training time SB3 retains the original Gaussian samples for PPO and clips each component to [−1, 1] for execution. For clipped components `a, b`, forward speed is `0.25 × (1 + a)` m/s and yaw rate is `2 × b` rad/s. A zero first component requests 0.25 m/s. Deterministic validation uses the clipped means. Each decision ends with a fresh scan.
+
+For fresh training and evaluation, [Meng Eq. 4](https://doi.org/10.1007/s44443-025-00357-z) penalises only commands above **+0.5 rad/s**. A +1 rad/s left turn costs 0.10 and a −1 rad/s right turn costs zero. [The December thesis](../../Thesis.pdf#page=68) documents the earlier symmetric cost. See the [worked example](WALKTHROUGH.md#5-why-an-action-earned-its-reward) before comparing rewards.
 
 The following fields come from the episode information. Training and evaluation journals retain different subsets. Capture per-step distances and contact bodies separately if needed.
 
@@ -27,12 +29,16 @@ The following fields come from the episode information. Training and evaluation 
 | `guidance_xyyaw`, `pose` | Compare horizontal position and wrapped heading separately. In wheel–IMU mode, `fusion` reports the last tick, so a per-tick displacement audit requires the instrumented replay. |
 | `ros_odom`, `reward_sub_goal` | In ROS mode, compare the raw topic sample, absolute physics tick and stamp with the route-frame guidance. The scoring target follows a separate true-pose projection. |
 | `clearance_m` | Minimum horizontal distance from the robot centre to a raw hit, before the observation’s near-range filter. A hit at or inside 0.30 m ends the attempt. |
-| `collision`, `contact`, `contact_body` | `collision` combines the clearance rule and physical contact. The contact filter accepts impacts with absolute vertical normal component below 0.65. Both flags can be set on one step. Count that ending once as contact. A collision with no contact is a clearance-only ending. Both use the −20 obstacle component. |
-| `is_success`, `timeout` | Report arrival and deadline separately. A linked round can leave later targets unattempted. |
+| `collision`, `contact`, `contact_body` | `collision` combines the clearance rule and physical contact. An external point with absolute vertical normal component below 0.65 counts as a side contact except for the verified floor support described below. Both flags can be set on one step. Count that ending once as contact. A collision with no contact is a clearance-only ending. The obstacle term uses clearance alone. A side contact ends the episode even if the nearest hit is too far away for the −20 penalty. |
+| `is_success`, `timeout` | Arrival requires a true final-target distance strictly below 0.30 m and no collision. At exactly 0.30 m, continue unless a collision or the deadline ends the attempt. |
 
 For the optional wheel–IMU experiment, read the stop records alongside the turn and braking tests. Rapid changes in sampled commands can cause the filter to overestimate travel during braking. The test that raised the minimum wheel weight to 5% during selected braking intervals reduced median sampled position RMSE from 2.89 to 1.93 cm on 24 matched cases. It left every terminal category unchanged. The optional wheel–IMU filter uses the continuous residual weight below. Neither the braking override, the turn cap, the yaw ramp nor the passive lower sweep runs in the baseline.
 
 ## Hospital route clearance and scripted pedestrian avoidance
+
+The [floor support check](floor_contacts.py) addresses lateral normals generated when crossing flat floor seams. At startup it reads the composed geometry of the hospital's static Floor23 collider. It requires a horizontal triangle mesh with upward faces. Actor and collider must both match. The point must lie within 10 mm of the floor height and within 10 mm of a mesh edge in plan view. Ordinarily only shared triangle edges can qualify and the outermost 20 mm are protected. A perimeter join qualifies only if the underlying static collision plane is horizontal, enabled and no more than 1 mm below the floor. Other points in that contact report still count. If the geometry cannot be verified, the original side-contact rule applies.
+
+This changes episode termination only. It leaves the scene, simulator response, LiDAR clearance threshold and reward calculation intact. The [archived example](../examples/thesis_4_4_4/archived_episode.py) keeps its original contact handling. Requalify new training and evaluation inputs against the current package. [Regression tests](tests/test_floor_contacts.py) cover boundaries, mixed reports, pedestrian priority and the independent distance rule.
 
 [Route screening](route_clearance.py) checks complete segments against static PhysX geometry, including the low stair. The 32 cm horizontal envelope and 1.5–44.5 cm height band are simulation choices. Overlapping boxes cover a disc along each segment. For a blocked section, the planner tries smooth offsets, preserves the endpoints and checks the revised route again. The sampler retries if no compliant path is found. The robot and the moving crowd do not count as map obstacles. The original 0.30 m clearance and contact rules stay active.
 
@@ -46,7 +52,7 @@ Leave the flag off for ordinary scripted qualification. Learned PPO actions, rew
 
 ## Following waypoints with ROS 2 odometry
 
-Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of up to five 10 Hz LiDAR scans. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
+Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of exactly five consecutive 10 Hz LiDAR scans from the first decision onward. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
 
 The archived replay and single-route example keep their direct-pose defaults. Use `--pose-source ground-truth` to reproduce that guidance in the main CLI. Wheel and wheel–IMU guidance are separate experiments. Match the guidance source, package and environment across training, scripted qualification and validation.
 
@@ -62,7 +68,7 @@ Select `--pose-source wheel-imu` to activate this [episode backend](isaac_episod
 
 The 60 Hz estimator runs six times per 10 Hz LiDAR scan. Each step reports the last tick’s wheel travel, encoder weight, fused travel, turn, heading correction, gyro rate, compensated acceleration and bias estimate in `info["fusion"]`. The cumulative `imu_ticks` counts all intervals since reset.
 
-For Meng routes, [route progress](route_progress.py) uses the [protocol’s](evaluation_manifest.py) **0.5 m** lookahead along the polyline, capped at the final goal. The projection search window remains 2 m. The estimate persists across target changes. Neither target arrival nor a turn reanchors the estimate. The 0.30 m clearance threshold and true final-goal tolerance are unchanged. Use `ros-odom` for the planned RGB-D and GP comparisons.
+For Meng routes, [route progress](route_progress.py) uses the [protocol’s](evaluation_manifest.py) **0.5 m** lookahead along the polyline, capped at the final goal. The projection search window remains 2 m. The estimate persists across target changes. Neither target arrival nor a turn reanchors the estimate. Meng Eq. 2 excludes the boundary for arrival (distance < 0.30 m). Eq. 3 includes it for collision (clearance ≤ 0.30 m). Use `ros-odom` for the planned RGB-D and GP comparisons.
 
 Run `verify --test-room` with a fresh portable root for each mode. Direct guidance reports `fusion: null`, identical forward distances and no filter turn probes. Add `--pose-source wheel-imu` to check six IMU ticks per action and the two 0.4 s turns (error below 0.01 rad). Use this explicit option with `--avoid-pedestrians`, which requires estimated odometry.
 
@@ -76,7 +82,13 @@ With ROS 2 running, use `python3 -m drl_baseline.probe_ros --odom /turtlebot4/od
 
 ## Current observation and planned RGB-D experiment
 
-The adapted Meng PPO policy for TurtleBot 4 has exactly two inputs. PhysX ray casts from the simulated sensor mount supply up to five distinct scans over 0.5 s for an 80 × 80 LiDAR raster. The baseline derives the target from the aligned topic pose. It divides each coordinate by 5 m and clips it to [−1, 1]. The network receives neither absolute pose nor a direct odometry, RGB or depth stream. The simulator still supplies the scan through PhysX and the wheel commands through the articulation API.
+The adapted Meng PPO policy for TurtleBot 4 has exactly two inputs. PhysX ray casts from the simulated sensor mount supply five consecutive scans at 10 Hz for an 80 × 80 LiDAR raster. The simulator supplies wheel commands through the articulation API. The policy has no access to the absolute pose, raw odometry, RGB or depth stream.
+
+The [observation](odometry.py) expresses the sub-goal in the chassis frame, divides each coordinate by 5 m and clips to [−1, 1]. New [Meng policies](policy.py) multiply the pair by five just before the first goal layer. A target 0.4 m ahead and 0.3 m left is stored as `[0.08, 0.06]` and enters the layer as `[0.40, 0.30]` in metres. The existing per-axis limit of ±5 m still applies. The 0.5 m lookahead is measured along the path and does not limit the robot's distance from it.
+
+The [training recipe](ppo_config.py) saves `goal_units="metres"` in `policy_kwargs.features_extractor_kwargs` in the effective configuration and SB3 checkpoint. Loading a checkpoint without that key retains the original normalised goal branch. Preserve this configuration with the weights. The tensors alone do not identify the input units. Both action standard deviations start at 1 in normalised units and remain trainable.
+
+Fresh hospital fits use [MirroredYawPolicy](policy.py). One shared actor processes the observed scene and a left–right reflection of the LiDAR grid and goal. PPO takes half the difference between the two raw yaw means before sampling. The original observation supplies the forward mean and critic value. This [local adaptation](WALKTHROUGH.md#3-inside-the-network) leaves the reward and action limits unchanged. Check `policy_class` alongside the input units. Restore the complete ZIP with the matching package available. Earlier models retain their original actors.
 
 Evaluate the LiDAR-only reference with its relative sub-goal first. Before evolving trees, add RGB-D in a separate PPO experiment on matched routes with the same sub-goal calculation and reward. Test whether RGB-D improves detection and navigation around small obstacles, glass and reflections identified in the Meng review. Improvement remains a hypothesis. Retain the original LiDAR features and relative sub-goal for the primary PPO versus GP comparison.
 
@@ -135,9 +147,9 @@ The room fixture uses the same TurtleBot and a floor and wall for physical conta
 ### Episode and LiDAR contract
 
 - The static fixture resets to the authored TurtleBot pose and a seeded goal offset. The Meng mode uses a seeded NavMesh start and a sequence of local path sub-goals. Both restore wheel state and settle for 30 physics ticks.
-- Each action holds a bounded velocity target for six 60 Hz physics ticks. Goal, side contact, or clearance at or below 0.3 m terminate an episode. Clearance uses the nearest non-robot PhysX return in the latest sweep, retained between scans, including hits inside the profile's minimum range. The Meng deadline terminates the task and records `timeout=true`. The legacy static fixture still truncates at its step budget. Ending applies zero wheel targets.
+- Each action holds a bounded velocity target for six 60 Hz physics ticks. The robot arrives when the distance to the final target is below 0.30 m. Side contact or clearance at or below 0.30 m takes precedence. Clearance uses the nearest non-robot PhysX return in the latest sweep, retained between scans, including hits inside the profile's minimum range. The Meng deadline terminates the task and records `timeout=true`. The legacy static fixture still truncates at its step budget. Ending applies zero wheel targets.
 - Both fixtures use a full 360° sweep from the authored mount at 10 Hz, with 360 rays at 1° and bounds of 0.2–12 m. This models the A1M8’s rated maximum. Each action ends with a new scan after six physics ticks at 60 Hz. Check sustained timing and coverage on hardware. PhysX samples collision geometry instantaneously and omits RTX material effects and spinning-scan distortion.
-- Heading reward uses the latest scan and the deterministic 60-heading grid in Meng Eq. 8. Following Meng's prose, it selects the nearest eligible return in each group of six original beams. Missing returns preserve their beam indices, and a final partial group is included. Eligibility uses valid LiDAR returns strictly below 5 m from the base centre in the forward half-plane. The [reward walkthrough](WALKTHROUGH.md#5-why-an-action-earned-its-reward) explains how the implementation resolves differences between the equations and Algorithm 1.
+- The heading reward uses [Meng Eqs. 8 and 9](WALKTHROUGH.md#5-why-an-action-earned-its-reward). Group the latest sweep into slots 1–6, 7–12 and so on, preserving missing slots. Keep the nearest eligible return in each group. Eligible returns lie within ±90° and strictly between 0 and 5 m from the base centre. With any retained return, test 60 fixed headings from −90° through +87° in 3° steps. With no retained return, use the clipped sub-goal bearing directly. Each candidate must be at least 0.2 rad from every retained bearing, in either direction. A candidate exactly at the boundary qualifies. This affects scoring only.
 - Fixture training retains the older compact encoder for checkpoint compatibility. The Meng mode selects the parallel encoder and PPO heads documented below.
 
 ### Run the whole software suite
@@ -151,7 +163,7 @@ tests=Code/robot_control/drl_baseline/tests
 PYTHONPATH="$tests:$PYTHONPATH" "$isaac_python" -c 'from test_isaac_episode import test_authored_rtx_scan_rates; test_authored_rtx_scan_rates()'
 ```
 
-[The numerical examples](tests/test_thesis_contract.py) check the partial raster, projection, wheel commands, contact filter, reward thresholds and a scalar reference for the heading search. Use [the ROS measurement guide](../examples/ros_odom_1024/README.md#repeat-and-inspect) for Tables 4.9–4.11. The [direct-pose reader](../examples/thesis_4_4_4/README.md) checks the archived tables. Those checks answer different questions from running the scene in Isaac.
+[The numerical examples](tests/test_thesis_contract.py) check the partial raster, projection, wheel commands, contact filter, reward thresholds and independent scalar references for the current and archived heading calculations with the same six-beam grouping. Use [the ROS measurement guide](../examples/ros_odom_1024/README.md#repeat-and-inspect) for Tables 4.9–4.11. The [direct-pose reader](../examples/thesis_4_4_4/README.md) checks the archived tables. Those checks answer different questions from running the scene in Isaac.
 
 ### Run the LiDAR, clearance and heading regressions
 
@@ -180,10 +192,10 @@ writer. See [Meng et al., §§3–4, Figures 2 and 6, and Tables 1 and 5](https:
 |---|---|
 | Crowd | 34 moving obstacles in `Walkable`. Reset initial positions and destinations from an independent crowd RNG. |
 | Independent training seeds | `10`, `3407`, `1337`, `2023`, one fresh policy per seed. |
-| Episodes | Seeded 3–12 m NavMesh routes with PhysX-clear endpoints and monotonic progress with a 0.5 m lookahead, clamped to the final target. The 0.3 m tolerance applies to the final target. Exclude pairs when both corresponding endpoints are strictly less than 0.5 m apart in either direction. |
-| Action and ending | 0–0.5 m/s, yaw ±2 rad/s, 0.1 simulated seconds per action. Allow 600 actions per target. Collision takes priority over arrival and arrival over timeout. Terminate on goal, collision or deadline. On a deadline, apply the −20 goal component, record `timeout=true` and suppress SB3 time-limit bootstrapping. Meng leaves the exact cadence and limit unspecified. |
+| Episodes | Seeded 3–12 m NavMesh routes with PhysX-clear endpoints and monotonic progress with a 0.5 m lookahead, clamped to the final target. Use a strict arrival radius of 0.30 m at the final target only. Exclude pairs when both corresponding endpoints are strictly less than 0.5 m apart in either direction. |
+| Action and ending | 0–0.5 m/s, yaw ±2 rad/s, 0.1 simulated seconds per action. Allow 1,200 actions (120 s) per target. Collision takes priority over arrival and arrival over timeout. Terminate on goal, collision or deadline. On a deadline, apply the −20 goal component, record `timeout=true` and suppress SB3 time-limit bootstrapping. Meng leaves the exact cadence and limit unspecified. |
 | LiDAR | Keep Meng’s ranked 80×80 raster and half-second window. Five scans at 10 Hz span 0.4 s. This matches the frame count in Meng Table 6. The paper does not specify the rate for that condition. The full-circle A1M8 model replaces the initial forward-facing Hokuyo approximation. |
-| Network | Conv32→Conv64→EMA→4×4 pooling gives 1,024 features. Conv32→two residual MBConv blocks→one CBAM→4×4 pooling→FC256 gives 256. Goal FC64→FC64 gives 64. Project all 1,344 to 256 shared features, then use an actor hidden width of 256 and critic hidden width of 128. Use SB3 Gaussian PPO and recorded local choices for pooling and stride. GroupNorm and a deterministic feature path keep rollout and optimization likelihoods consistent at fixed weights. |
+| Network | Conv32→Conv64→EMA→4×4 pooling gives 1,024 features. Conv32→two residual MBConv blocks→one CBAM→flatten→FC256 gives 256. Goal FC64→FC64 gives 64. Project all 1,344 to 256 shared features, then use an actor hidden width of 256 and critic hidden width of 128. Use SB3 Gaussian PPO and recorded local choices for pooling and stride. Use GroupNorm inside EMA and 10% dropout in each mobile residual, with one mask per block reused through collection and optimisation. Inference disables masks. |
 | PPO and rewards | Preserve the four reward terms. Use Table 1's 512,000 steps per seed, rollout 512, batch 128, ten epochs, discount 0.99, entropy 0, value coefficient 0.5 and LR 0.001. Use GAE λ = 0.95 and clipping 0.2. Use 0.0003 beginning with the PPO update at 256,000 actions. The milestone is an Isaac choice. |
 | Evaluation | Use four rounds of 25 ordered targets and pair each round across policies. Two [scripted ROS runs](../../Thesis.pdf#page=73) on panel A each reached two targets in 509 actions. In each PPO trial the four linked rounds took 822 actions and reached no target. From 25 separate starts, the reloaded policy reached targets 2 and 3. |
 
@@ -196,8 +208,7 @@ isaac_python=${ISAAC_PYTHON:-/opt/isaac-sim/6.0.1/python.sh}
   --gpu 0 --portable-root "$(mktemp -d)"
 ```
 
-This checks moving crowd count, valid pedestrian scan returns, repeated reset,
-seeded route changes and the held-out route count. The short verification
+Check that `reset_scan_times_s` reports `[-0.4, -0.3, -0.2, -0.1, 0.0]` and `history_scans` reports `5`. The verifier also checks the crowd count, pedestrian returns, repeated resets, route changes and the held-out route count. The short verification
 contains no training. The `verify` and `audit` modes retain the earlier fixture
 and direct-goal scenarios for integration diagnostics.
 
@@ -251,14 +262,15 @@ cat "$run_dir/audit/summary.json"
 
 Use the [simulator checks](../examples/ppo_1024/README.md#simulator-checks) first. For formal experiments, generate the asset checksums with `pin-assets`, create separate validation and test tours with `freeze-tour` and freeze walking paths with `drl_baseline.qualify_geometry freeze-walks`. Use `--exclude-tour` to keep endpoint pairs separate. Run `evaluate-sequential` twice in separate processes and compare them with `qualify-replay`.
 
+The current protocol allows 120 s per target. For a new run on the original validation geometry, use `drl_baseline.qualify_geometry extend-validation` with the [archived panel](../examples/thesis_4_4_4/data/A.json.gz). For an existing 60 s formal test split, use `extend-test`. Both commands take the same arguments as `freeze-walks`. They append walking paths without driving the robot. Save to a new file, then qualify the new validation manifest with fresh replay runs.
+
 The versioned JSON manifest fixes the target order, route polylines, robot
 pose and four crowd starts. Formal compressed manifests also contain
-1,500 s of exact future paths per round. The asset lock verifies USD
+3,000 s of exact future paths per round. The asset lock verifies USD
 dependency bytes and the manifest separately checks the crowd YAML. Both
 formal endpoint splits exclude corresponding training starts and goals.
 
-One round reset applies 30 static-crowd settling ticks and initializes scan
-history. Success advances at the actual robot pose with the same crowd,
+At the start of each round, the robot collects five scans during the 30 static-crowd settling ticks. A manifest that specifies a single reset scan is incompatible with this protocol. Success advances at the actual robot pose with the same crowd,
 clock and LiDAR history. Collision, clearance or timeout ends that round.
 Only an explicit `InfrastructureFault` permits up to two retries of the same round. The live backend currently propagates ordinary errors and stops. The retry path is tested with a simulated fault. A completed run
 reports coverage over 100 scheduled targets, failures over attempted

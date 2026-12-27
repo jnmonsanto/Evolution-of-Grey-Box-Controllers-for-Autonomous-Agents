@@ -29,7 +29,7 @@ ROUND_DIGESTS = ("trace_sha256", "observation_sha256", "crowd_sha256")
 COMPATIBILITY_POLICY = "package-module-bytes-selected-gpu-driver-and-runtime/2"
 # Modules imported by a sequential evaluation; policy.py is unpickled with a checkpoint.
 REQUIRED_MODULES = frozenset({
-    "evaluation_manifest.py", "hospital_navigation.py", "isaac_episode.py", "meng_lidar.py",
+    "evaluation_manifest.py", "floor_contacts.py", "hospital_navigation.py", "isaac_episode.py", "meng_lidar.py",
     "observations.py", "odometry.py", "fused_odometry.py", "policy.py", "ppo_config.py", "provenance.py", "route_progress.py",
     "avoidance.py", "route_clearance.py", "sequential.py", "train.py", "usd_assets.py",
 })
@@ -39,24 +39,31 @@ TARGETS_PER_ROUND = 25
 LOOKAHEAD_M = 0.5
 
 # Agreed Isaac operationalization of Meng §4.2.1 (decision log, 2 December 2026).
+TARGET_DEADLINE_ACTIONS = 1200  # 120 simulated seconds per target at 10 Hz.
 PROTOCOL = {
     "rounds": ROUNDS,
     "targets_per_round": TARGETS_PER_ROUND,
-    "target_deadline_actions": 600,
+    "target_deadline_actions": TARGET_DEADLINE_ACTIONS,
     "action_period_s": 0.1,
     "final_goal_tolerance_m": 0.3,
     "lookahead_m": LOOKAHEAD_M,
     "after_success": "advance in place; keep robot, crowd, clock and LiDAR history; restart target timer",
     "after_policy_failure": "end round; remaining targets scheduled but unattempted",
     "infrastructure_fault": "invalidate round; replay the same round from this manifest",
-    "round_start": "restore robot start and frozen crowd state; settle 30 physics ticks with a static crowd; clear history; one scan",
+    "round_start": "restore robot start and frozen crowd state; clear history; settle 30 physics ticks with a static crowd; scan at ticks 6, 12, 18, 24 and 30",
     "progress_potential": "distance to the current final target; re-initialized at each target switch",
 }
 
 
-# A perfect round could consume all 25 deadlines. Prepare 1,500 s of walking even if the scripted
+# A perfect round could consume all 25 deadlines. Prepare 3,000 s of walking even if the scripted
 # check only reaches the first few legs.
 ROUND_BUDGET_S = int(TARGETS_PER_ROUND * PROTOCOL["target_deadline_actions"] * PROTOCOL["action_period_s"])
+
+
+def inside_goal_radius(distance_m):
+    """Meng Eq. 2 excludes the boundary. The clearance test in Eq. 3 includes it."""
+    return distance_m < PROTOCOL["final_goal_tolerance_m"]
+
 
 class ManifestError(ValueError):
     """The manifest is malformed, altered or incompatible."""
@@ -104,7 +111,12 @@ def _route(value, name):
 
 
 def validate(manifest):
-    """Check structure, protocol identity and the hash; return the manifest."""
+    """Only the current protocol can enter training, evaluation and receipt checks."""
+    return _validate(manifest, PROTOCOL)
+
+
+def _validate(manifest, protocol):
+    round_seconds = int(TARGETS_PER_ROUND * protocol["target_deadline_actions"] * protocol["action_period_s"])
     if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA:
         raise ManifestError(f"Expected schema {SCHEMA}")
     for key in ("manifest_id", "purpose", "protocol", "environment", "generator",
@@ -115,7 +127,7 @@ def validate(manifest):
         raise ManifestError(f"purpose must be one of {PURPOSES}")
     # The coordinates alone do not define a trial. A new lookahead, timer or failure rule would
     # change what the same route measures.
-    if manifest["protocol"] != PROTOCOL:
+    if manifest["protocol"] != protocol:
         raise ManifestError("Manifest protocol differs from this evaluator's protocol")
     try:
         expected_hash = digest(manifest)
@@ -182,7 +194,7 @@ def validate(manifest):
             plans = round_spec["continuations"]
             if not isinstance(plans, list) or len(plans) != count:
                 raise ManifestError("Each pedestrian requires a frozen continuation list")
-            if round_spec.get("continuation_seconds") != ROUND_BUDGET_S:
+            if round_spec.get("continuation_seconds") != round_seconds:
                 raise ManifestError("Frozen continuations must declare the full round budget")
             for paths, position, speed, initial, waypoint in zip(
                 plans, crowd["positions"], crowd["speeds"], crowd["paths"], crowd["waypoints"]
@@ -191,7 +203,7 @@ def validate(manifest):
                     raise ManifestError("Pedestrian continuation must be an array of paths")
                 # Budget distance from the stored cursor through each continuation. Ignore points
                 # already passed, including index zero of each new path.
-                remaining = speed * ROUND_BUDGET_S
+                remaining = speed * round_seconds
                 cursor = position
                 for path in [initial[waypoint - 1:], *paths]:
                     _route(path, "frozen pedestrian path")
@@ -214,7 +226,7 @@ def validate(manifest):
 
 # Allow plain planning files and compressed walking schedules. The manifest digest is computed from
 # decoded content in both cases.
-def load(path):
+def _read_manifest(path):
     try:
         path = Path(path)
         opener = gzip.open if path.suffix == ".gz" else open
@@ -222,7 +234,33 @@ def load(path):
             manifest = json.load(stream)
     except (OSError, json.JSONDecodeError) as error:
         raise ManifestError(f"Cannot read manifest {path}: {error}") from error
-    return validate(manifest)
+    return manifest
+
+
+def load(path):
+    return validate(_read_manifest(path))
+
+
+def load_test_for_extension(path):
+    """Accept an old test tour only as input for generating a new, longer walking schedule."""
+    historical = dict(
+        PROTOCOL, target_deadline_actions=600,
+        round_start="restore robot start and frozen crowd state; settle 30 physics ticks with a static crowd; clear history; one scan",
+    )
+    manifest = _validate(_read_manifest(path), historical)
+    if (manifest.get("split") != "test" or manifest["purpose"] != "formal"
+            or any("continuations" not in spec for spec in manifest["rounds"])):
+        raise ManifestError("Expected a frozen 60 s formal test tour")
+    return manifest
+
+
+def load_archived_panel(path):
+    """Only for the immutable 60 s reference or as input to extending its walking paths."""
+    manifest = _read_manifest(path)
+    expected = "bad6ae37f538e17c19dc100035e0c22ec93a3f05ef7874d94e6b801e9d92e703"
+    if not isinstance(manifest, dict) or manifest.get("sha256") != expected or digest(manifest) != expected:
+        raise ManifestError("Expected the original archived validation panel A")
+    return manifest
 
 
 def write(path, manifest):
@@ -330,7 +368,7 @@ def _validate_targets(records, round_number):
                 raise FormalGateError(f"{where} has an invalid {field}")
         if not math.isclose(row["average_speed_m_s"], row["path_length_m"] / measured_time, abs_tol=1e-8):
             raise FormalGateError(f"{where} has inconsistent average speed")
-        if outcome == "success" and row["final_goal_distance_m"] > PROTOCOL["final_goal_tolerance_m"] + 1e-8:
+        if outcome == "success" and not inside_goal_radius(row["final_goal_distance_m"]):
             raise FormalGateError(f"{where} succeeded outside goal tolerance")
         rewards = row.get("reward_components")
         if not isinstance(rewards, dict) or not all(map(_number, rewards.values())):

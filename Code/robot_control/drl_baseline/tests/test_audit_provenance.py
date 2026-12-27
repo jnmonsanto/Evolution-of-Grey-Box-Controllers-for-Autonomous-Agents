@@ -12,7 +12,7 @@ from drl_baseline.evaluation_manifest import (
     COMPATIBILITY_POLICY, REQUIRED_MODULES, TRACE_SCOPE, FormalGateError, file_sha256, replay_receipt,
     require_formal, seal,
 )
-from drl_baseline.ppo_config import MENG_PPO, StepLearningRate
+from drl_baseline.ppo_config import MENG_POLICY_CLASS, MENG_PPO, StepLearningRate, meng_policy_kwargs
 from drl_baseline.provenance import (
     CHECKPOINT_SCHEMA, evaluation_scope, record_checkpoint, training_block, verify_checkpoint,
     write_run_parameters,
@@ -38,7 +38,7 @@ def formal(split, y=0.0, environment=ENVIRONMENT):
         for point in target["route"]:
             point[1] = y
     for spec in manifest["rounds"]:
-        spec.update(continuations=[], continuation_seconds=1500)
+        spec.update(continuations=[], continuation_seconds=3000)
     manifest["environment"].update(asset_coverage="complete", **environment)
     return seal(manifest)
 
@@ -63,9 +63,10 @@ def production_run(output, mutate=None):
               "evaluation_manifest": splits["test"][1], "validation_manifest": splits["validation"][1],
               "asset_lock": output / "assets.json"}
     documents = {
-        "parameters": {"meng": True, "seed": 10, "steps": ACTIONS, "episode_max_steps": 600,
+        "parameters": {"meng": True, "seed": 10, "steps": ACTIONS, "episode_max_steps": 1200,
                        "crowd_count": 34, "scene_sha256": file_sha256(inputs["scene"])},
-        "config": {**MENG_PPO, "algorithm": "PPO", "seed": 10,
+        "config": {**MENG_PPO, "algorithm": "PPO", "seed": 10, "policy_kwargs": meng_policy_kwargs(),
+                   "policy_class": MENG_POLICY_CLASS,
                    "learning_rate": StepLearningRate(ACTIONS).describe()},
         "provenance": {
             "source": {"clean": True, "dirty_paths": [], "commit": "c" * 40,
@@ -144,6 +145,7 @@ class ReceiptTests(unittest.TestCase):
             (lambda r: r["rounds"][0]["targets"].pop(), "all 25"),
             (lambda r: r["rounds"][0]["targets"][0].update(target=2), "out of order"),
             (lambda r: r["rounds"][0]["targets"][0].update(outcome="timeout"), "deadline"),
+            (lambda r: r["rounds"][0]["targets"][0].update(final_goal_distance_m=.3), "goal tolerance"),
             (lambda r: r["rounds"][0]["targets"][0].update(clearance_breach=True), "inconsistent"),
             (lambda r: r["rounds"][0]["targets"][2].update(status="attempted"), "unattempted"),
         )
@@ -275,6 +277,13 @@ class CheckpointTests(unittest.TestCase):
             (lambda d: d["provenance"]["runtime"].update(isaac_sim=None), "runtime identity"),
             (lambda d: d["parameters"].update(seed=True), "seed differs"),
             (lambda d: d["parameters"].update(episode_max_steps=300), "full Meng recipe"),
+            (lambda d: d["parameters"].update(episode_max_steps=600), "full Meng recipe"),
+            (lambda d: d["config"]["policy_kwargs"].pop("features_extractor_kwargs"), "full Meng recipe"),
+            (lambda d: d["config"]["policy_kwargs"]["features_extractor_kwargs"].pop("goal_units"),
+             "full Meng recipe"),
+            (lambda d: d["config"].pop("policy_class"), "full Meng recipe"),
+            (lambda d: d["config"].update(policy_class="stable_baselines3.common.policies.MultiInputActorCriticPolicy"),
+             "full Meng recipe"),
             (lambda d: d["config"].update(batch_size=512), "full Meng recipe"),
             (lambda d: d["config"].update(learning_rate=0.001), "full Meng recipe"),
             (lambda d: d["parameters"].update(crowd_count=0), "training environment disagrees"),

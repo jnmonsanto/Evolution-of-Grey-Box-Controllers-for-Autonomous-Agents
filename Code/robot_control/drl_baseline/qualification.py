@@ -5,13 +5,14 @@ import math
 
 import numpy as np
 
+from .evaluation_manifest import PROTOCOL, TARGET_DEADLINE_ACTIONS
 from .hospital_navigation import path_length
 
 
-# Each invocation isolates one condition. The 600-action deadline here differs from the five-action
+# Each invocation isolates one condition. The 1,200-action deadline here differs from the five-action
 # startup smoke test in verify_meng().
 def qualify(backend, check):
-    backend.max_steps = 600
+    backend.max_steps = TARGET_DEADLINE_ACTIONS
     if check == "direction":
         return verify_direction(backend)
     if check == "routes":
@@ -54,10 +55,10 @@ def qualify(backend, check):
     else:
         # A zero-speed request removes intentional motion. The last action should end the task with
         # a −20 goal component.
-        for index in range(1, 601):
+        for index in range(1, backend.max_steps + 1):
             _, _, ended, truncated, info = backend.step([-1, 0])
-            assert not truncated and ended == (index == 600) and info["timeout"] == ended, (index, info)
-        assert info["time_s"] == 60 and info["reward_components"]["goal"] == -20, info
+            assert not truncated and ended == (index == backend.max_steps) and info["timeout"] == ended, (index, info)
+        assert info["time_s"] == index * PROTOCOL["action_period_s"] and info["reward_components"]["goal"] == -20, info
         print(json.dumps({"timeout": info["timeout"], "terminated": ended, "truncated": truncated,
                           "actions": index, "sim_seconds": info["time_s"]}), flush=True)
 

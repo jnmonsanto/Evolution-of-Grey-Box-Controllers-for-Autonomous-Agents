@@ -144,7 +144,7 @@ def main():
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     from drl_baseline import evaluation_manifest as em, train
     from isaacsim import SimulationApp
-    panel = em.load(DATA / "A.json.gz")
+    panel = em.load_archived_panel(DATA / "A.json.gz")
     check(panel["split"] == "validation" and panel["manifest_id"] == "screened-fresh-A", "Panel A")
     # Match the reader's extension set and physics configuration. Never load a reserved split.
     extra = ["--portable-root", str(args.output / "kit")]
@@ -158,15 +158,16 @@ def main():
                              active_gpu=args.gpu, physics_gpu=args.gpu, multi_gpu=False, extra_args=extra))
     status = 1
     try:
-        from drl_baseline.isaac_episode import IsaacEpisode, SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ
+        from archived_episode import ArchivedEpisode
+        from drl_baseline.isaac_episode import SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ
         from drl_baseline.usd_assets import fingerprint
         check((SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ) == (10, 5, 6, 60), "Timing")
         args.scene, args.crowd_config, args.crowd_count = train.SCENE, train.CROWD_CONFIG, None
         args.verified_asset_lock = fingerprint(args.scene)
         check(args.verified_asset_lock == read("assets.json"), "Asset fingerprints differ")
         check(train.manifest_environment(args) == panel["environment"], "Environment differs")
-        backend = IsaacEpisode(args.scene.resolve(), max_steps=600, crowd_config=args.crowd_config,
-                               pose_source=args.pose_source)
+        backend = ArchivedEpisode(args.scene.resolve(), max_steps=600, crowd_config=args.crowd_config,
+                                  pose_source=args.pose_source)
         try:
             backend.check_routes(panel["targets"])
             backend.held_out_pairs = list(em.held_out_pairs(panel))

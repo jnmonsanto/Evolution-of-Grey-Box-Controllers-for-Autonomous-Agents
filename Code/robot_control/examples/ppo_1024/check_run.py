@@ -25,6 +25,10 @@ def verify(folder, pose_source):
     config = read("config.json")
     require((config["algorithm"], config["n_steps"], config["batch_size"], config["n_epochs"])
             == ("PPO", 512, 128, 10), "Unexpected PPO settings")
+    # The archived example used 600 actions and did not store the deadline.
+    current = "features_extractor_kwargs" in config["policy_kwargs"]
+    deadline = report.get("target_deadline_actions", 600)
+    require(deadline == (1200 if current else 600), "Unexpected target deadline")
     updates = read("updates.json")
     require(report["updates"] == 2 and [u["actions"] for u in updates] == [512, 1024],
             "Incomplete PPO updates")
@@ -64,7 +68,7 @@ def verify(folder, pose_source):
     require(result["pedestrians"] == len(case["starts"]) == 34
             and 0 < result["pedestrians_displaced"] <= 34, "Missing pedestrian motion")
     rows = [json.loads(line) for line in (folder / "validation.jsonl").read_text().splitlines()]
-    require(1 <= len(rows) == result["actions"] <= 600, "Invalid validation length")
+    require(1 <= len(rows) == result["actions"] <= deadline, "Invalid validation length")
     # Recompute the terminal classification from the saved poses and measurements using the same
     # precedence as the environment.
     goal = case["route"][-1][:2]
@@ -83,9 +87,9 @@ def verify(folder, pose_source):
         outcome = None
         if row["contact"] or clearance <= 0.30:
             outcome = "collision"
-        elif math.dist((x, y), goal) <= 0.30:
+        elif math.dist((x, y), goal) < 0.30:
             outcome = "success"
-        elif step == 600:
+        elif step == deadline:
             outcome = "timeout"
         require(bool(outcome) == (step == len(rows)), f"Unexpected terminal state at {step}")
     require((outcome, row["contact"], clearance) ==

@@ -43,12 +43,13 @@ def main():
     status = 1
     try:
         check_cuda(device)
+        from drl_baseline.evaluation_manifest import TARGET_DEADLINE_ACTIONS
         from drl_baseline.isaac_episode import IsaacEpisode
         from experiment import run
 
         # Use the real populated episode and the full per-target deadline. Only the overall learning
         # budget is shortened.
-        backend = IsaacEpisode(SCENE.resolve(), max_steps=600, crowd_config=CROWD_CONFIG,
+        backend = IsaacEpisode(SCENE.resolve(), max_steps=TARGET_DEADLINE_ACTIONS, crowd_config=CROWD_CONFIG,
                                pose_source=args.pose_source)
         try:
             run(backend, output, args.replay_training, device=device)

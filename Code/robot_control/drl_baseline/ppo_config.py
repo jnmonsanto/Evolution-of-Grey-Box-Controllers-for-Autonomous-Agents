@@ -10,6 +10,26 @@ INITIAL_LR = 1e-3
 FINAL_LR = 3e-4
 
 
+# Fig. 3(a) specifies dropout, but gives no probability or mask lifetime.
+MOBILE_DROPOUT = 0.1
+MENG_POLICY_CLASS = "drl_baseline.policy.MirroredYawPolicy"
+
+
+def meng_policy_kwargs(extractor="drl_baseline.policy.MengFigure2Features"):
+    """Use the class when building SB3 and its qualified name in offline config checks."""
+    return dict(features_extractor_class=extractor, normalize_images=False,
+                features_extractor_kwargs={"dropout": MOBILE_DROPOUT, "goal_units": "metres"},
+                net_arch={"pi": [256], "vf": [128]})
+
+
+def short_run_config(reference, device):
+    """Use the current actor, encoder and device with the two-rollout configuration."""
+    parameters = 3_754_924
+    return dict(reference, device=device, policy_class=MENG_POLICY_CLASS, policy_kwargs=meng_policy_kwargs(),
+                parameter_count=parameters, trainable_parameter_count=parameters,
+                parameter_bytes=4 * parameters)
+
+
 class StepLearningRate:
     """1e-3 for updates on the first half of the action budget, then 3e-4.
 

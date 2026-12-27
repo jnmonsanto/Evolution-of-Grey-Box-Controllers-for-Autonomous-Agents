@@ -207,8 +207,8 @@ def record_checkpoint(output, model, checkpoint, training=None):
 
 def verify_checkpoint(checkpoint, seeds):
     """Check every link from the checkpoint bytes to its recorded Meng training run."""
-    from .evaluation_manifest import REQUIRED_MODULES, FormalGateError, digest, is_sha256
-    from .ppo_config import MENG_PPO, StepLearningRate
+    from .evaluation_manifest import REQUIRED_MODULES, TARGET_DEADLINE_ACTIONS, FormalGateError, digest, is_sha256
+    from .ppo_config import MENG_POLICY_CLASS, MENG_PPO, StepLearningRate, meng_policy_kwargs
 
     folder = Path(checkpoint).parent
 
@@ -252,9 +252,11 @@ def verify_checkpoint(checkpoint, seeds):
         require(integer(config.get("seed")) and integer(parameters.get("seed"))
                 and config["seed"] == parameters["seed"] == seed, "seed differs between training files")
         # This checks the shared recipe keys and learning-rate schedule. The recorded GAE,
-        # clipping, network layout and periodic save interval are outside this comparison.
+        # clipping and periodic save interval are outside this comparison.
         require(parameters.get("meng") is True and parameters.get("steps") == actions
-                and parameters.get("episode_max_steps") == 600 and config.get("algorithm") == "PPO"
+                and parameters.get("episode_max_steps") == TARGET_DEADLINE_ACTIONS
+                and config.get("algorithm") == "PPO" and config.get("policy_class") == MENG_POLICY_CLASS
+                and config.get("policy_kwargs") == meng_policy_kwargs()
                 and all(config.get(key) == value for key, value in MENG_PPO.items() if key != "total_timesteps")
                 and config.get("learning_rate") == StepLearningRate(actions).describe(),
                 "checkpoint was not recorded with the full Meng recipe")

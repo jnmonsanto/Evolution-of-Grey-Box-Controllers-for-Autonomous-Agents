@@ -18,6 +18,8 @@ EXAMPLES = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(EXAMPLES / "thesis_4_4_4"), str(EXAMPLES), str(EXAMPLES.parent)]
 from records import DATA, check, read, verify
 from drl_baseline.compute import check_cuda, check_policy, select_device
+from drl_baseline.evaluation_manifest import PROTOCOL, TARGET_DEADLINE_ACTIONS
+from drl_baseline.ppo_config import short_run_config
 
 
 SCHEDULE = Path(__file__).with_name("schedule.json.gz")
@@ -90,6 +92,12 @@ class Experiment:
             self.limit = None
             return self.record("reset", self.backend.reset(seed=seed, crowd_seed=crowd_seed))
         check((int(seed), crowd_seed) == (row["route_seed"], row["crowd_seed"]), "Seed stream")
+        if self.fixed:
+            # The original prefixes end at the old policy's stopping times. A new
+            # policy can use the entire deadline without exhausting the walkers.
+            row["continuations"] = self.pedestrians.plan_continuations(
+                row["crowd"], crowd_seed, TARGET_DEADLINE_ACTIONS * PROTOCOL["action_period_s"],
+                prefix=row["continuations"])
         self.limit = None if self.fixed else len(row["steps"])
         return self.start_round(row["robot_start"], row["crowd"], crowd_seed,
                                 row["route"], row["continuations"])
@@ -136,7 +144,7 @@ class Experiment:
 
 
 def fit(world, output, device):
-    """Use the original network, schedule, Gym interface and update instrumentation."""
+    """Use the current Meng policy with the short two-update budget."""
     import numpy as np
     import torch
     from stable_baselines3 import PPO
@@ -146,20 +154,21 @@ def fit(world, output, device):
         Hospital, MENG_PPO, MengFigure2Features, Monitor, SEED, STEPS,
         StepLearningRate, TrainingPaths, UpdateCheck, effective_config,
     )
+    from drl_baseline.policy import MengRolloutMasks, MirroredYawPolicy
+    from drl_baseline.ppo_config import meng_policy_kwargs
     paths = TrainingPaths(world, output, STEPS, SEED)
     env = Monitor(Hospital(world, paths), filename=str(output / "episodes"))
     schedule, checks = StepLearningRate(STEPS), UpdateCheck()
     try:
-        model = PPO("MultiInputPolicy", env, device=device, seed=SEED, learning_rate=schedule,
-                    policy_kwargs=dict(features_extractor_class=MengFigure2Features,
-                                       normalize_images=False, net_arch=dict(pi=[256], vf=[128])),
+        model = PPO(MirroredYawPolicy, env, device=device, seed=SEED, learning_rate=schedule,
+                    policy_kwargs=meng_policy_kwargs(MengFigure2Features),
                     **{k: v for k, v in MENG_PPO.items() if k != "total_timesteps"}, verbose=1)
         check_policy(model, device)
         config = effective_config(model, schedule)
-        check(config == dict(read("effective-config.json"), device=device), "PPO settings differ")
+        check(config == short_run_config(read("effective-config.json"), device), "PPO settings differ")
         save(output / "config.json", config)
         before = weights(model)
-        model.learn(total_timesteps=STEPS, callback=checks)
+        model.learn(total_timesteps=STEPS, callback=[MengRolloutMasks(), checks])
         paths.close(complete=True)
         check([u["actions"] for u in checks.updates] == [512, STEPS], "Incomplete updates")
         save(output / "updates.json", checks.updates)
@@ -203,9 +212,11 @@ def validate(world, panel, args):
     trained_on = record.get("device", "cpu")
     check(record["mode"] == "train" and record["pose_source"] == args.pose_source
           and trained_on.split(":")[0] == args.device.split(":")[0]
+          and record["target_deadline_actions"] == TARGET_DEADLINE_ACTIONS
+          and record["panel_sha256"] == panel["sha256"]
           and record["actions"] == 1024 and record["checkpoint"] == file_sha256(checkpoint)
           and json.loads((args.training / "config.json").read_text()) ==
-          dict(read("effective-config.json"), device=trained_on),
+          short_run_config(read("effective-config.json"), trained_on),
           "Training procedure, source, settings or checkpoint mismatch")
     model = PPO.load(checkpoint, device=args.device)
     check_policy(model, args.device)
@@ -250,7 +261,7 @@ def main():
         os.environ[name] = "4"
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     from drl_baseline import evaluation_manifest as em, train
-    panel = em.load(DATA / "A.json.gz")
+    panel = em.load_archived_panel(DATA / "A.json.gz")
     check(panel["split"] == "validation" and panel["manifest_id"] == "screened-fresh-A", "Panel A")
     from isaacsim import SimulationApp
     args.output.mkdir(parents=True)
@@ -272,9 +283,20 @@ def main():
         args.verified_asset_lock = fingerprint(args.scene)
         check(args.verified_asset_lock == read("assets.json"), "Asset fingerprints differ")
         check(train.manifest_environment(args) == panel["environment"], "Environment differs")
-        backend = IsaacEpisode(args.scene.resolve(), max_steps=600, crowd_config=args.crowd_config,
+        backend = IsaacEpisode(args.scene.resolve(), max_steps=TARGET_DEADLINE_ACTIONS, crowd_config=args.crowd_config,
                                pose_source=args.pose_source)
         try:
+            if args.mode == "train":
+                from drl_baseline.qualify_geometry import extend_panel
+                panel = extend_panel(backend, panel)
+                em.write(args.output / "validation.json.gz", panel)
+            else:
+                archived = panel
+                panel = em.load(args.training / "validation.json.gz")
+                check(panel.get("extended_from_sha256") == archived["sha256"]
+                      and panel["split"] == "validation" and panel["environment"] == archived["environment"]
+                      and em.tour_geometry_sha256(panel) == em.tour_geometry_sha256(archived),
+                      "Expected the extended validation panel A")
             backend.check_routes(panel["targets"])
             backend.held_out_pairs = list(em.held_out_pairs(panel))
             check(len(backend.pedestrians.positions) == 34, "Crowd count")
@@ -289,6 +311,7 @@ def main():
                     metrics["schedule_sha256"] = SCHEDULE_SHA256
                 summary = dict(mode=args.mode, pose_source=args.pose_source, formal=False, seed=10,
                                device=args.device, isaac_gpu=args.gpu,
+                               target_deadline_actions=backend.max_steps, panel_sha256=panel["sha256"],
                                **metrics, **world.summary())
             save(args.output / "summary.json", summary)
             print("COMPLETE", summary, flush=True)

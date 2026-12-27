@@ -51,7 +51,8 @@ class OdometryTests(unittest.TestCase):
         e.navigation = True
         e.odometry = self.make()
         e._pose = lambda: np.array([4., 2., 0., 0.])
-        e.history, e.ticks = [], 0
+        e.history = [(i / 10, np.empty((0, 2))) for i in range(-4, 1)]
+        e.ticks = 0
         e.odometry.update([0.5, 0.5])
         obs, info = e.set_target([[1, 2, 0], [6, 2, 0]])
         self.assertAlmostEqual(e.route_progress.progress, 0.5)

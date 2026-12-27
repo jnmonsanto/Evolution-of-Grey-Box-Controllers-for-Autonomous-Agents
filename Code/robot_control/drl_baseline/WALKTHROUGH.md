@@ -14,7 +14,7 @@ Follow [RosOdometry.read](ros_odometry.py) from a physics tick to the policy. At
 
 [The pedestrian model](hospital_navigation.py) reads positions as points on the walking surface. PhysX needs the centres of 1.7 m capsules, so it adds 0.85 m vertically. Each of the 34 walkers follows its own path at 0.65–1.25 m/s. When a walker reaches a corner halfway through a tick, it uses the remaining distance on the next segment. These bodies do not react to the robot. Meng used social forces in PEDSIM and a TurtleBot 2 in Gazebo (§4.1).
 
-At reset, the simulator places the robot facing the first route segment, resets the wheel state, and advances 30 ticks with the crowd still. It clears the episode clock and old readings, then takes a single scan at time zero.
+At reset, the simulator places the robot facing the first route segment, resets the wheel state, and advances 30 ticks with the crowd still. It clears old readings before settling and takes a fresh sweep after ticks 6, 12, 18, 24 and 30. The last sweep marks episode time zero. These 30 physics ticks consume no actions or target time.
 
 ## 2. What the actor and critic receive
 
@@ -25,28 +25,38 @@ At reset, the simulator places the robot facing the first route segment, resets 
 
 **LiDAR history.** [The sweep](isaac_episode.py) casts 360 horizontal rays at one-degree intervals, starting from the authored sensor mount 4 cm behind the centre. The nearest non-robot shape wins each ray. [Projection](observations.py) applies mount translation and rotation before rasterisation. Only returns in the instrument range of 0.2–12 m and inside the 10 m square enter the grid. A valid measurement can still fall outside the square.
 
-Meng §3.1.2 uses ten scans in half a second. Our [simulated profile](meng_lidar.py) takes five at 10 Hz. At time 0.4 s the five scans at 0, 0.1, 0.2, 0.3 and 0.4 s have ranks 0.2, 0.4, 0.6, 0.8 and 1. At time 0.5 s the reset scan drops out. A new hit replaces an older rank in the same cell. Past scans keep their own robot axes, so a change can reflect robot motion, obstacle motion or both. The input cannot identify which pedestrian produced a return.
+Meng §3.1.2 uses ten scans in half a second. Our [simulated profile](meng_lidar.py) takes five at 10 Hz. The first decision uses scans at −0.4, −0.3, −0.2, −0.1 and 0 s, ranked 0.2, 0.4, 0.6, 0.8 and 1. After each action a new sweep replaces the oldest. At 0.1 s the window runs from −0.3 to 0.1 s. The [observation check](isaac_episode.py) requires all five consecutive timestamps before each decision. During settling, a stationary scene can place all five returns in the same cell. A new hit replaces an older rank in the same cell. Past scans keep their own robot axes, so a change can reflect robot motion, obstacle motion or both. The input cannot identify which pedestrian produced a return.
 
-**Route guidance.** [RouteProgress.update](route_progress.py) projects the position reported on `/turtlebot4/odom`, transformed into the route frame, onto the next 2 m of route, starting at the previous projection. It chooses the nearest point in that interval and cannot move backwards. The sub-goal is 0.5 m **along the path from the projection**, capped at the destination. A robot that strays from the path may be much farther than 0.5 m from its sub-goal. [goal_input](odometry.py) converts that point to the network coordinates.
+**Route guidance.** [RouteProgress.update](route_progress.py) projects the position reported on `/turtlebot4/odom`, transformed into the route frame, onto the next 2 m of route, starting at the previous projection. It chooses the nearest point in that interval and cannot move backwards. The sub-goal is 0.5 m **along the path from the projection**, capped at the destination. A robot that strays from the path may be much farther than 0.5 m from its sub-goal. [goal_input](odometry.py) converts that point to the stored observation coordinates.
 
-For example, consider a route going 0.4 m east and then north. At its start the sub-goal lies 0.4 m east and 0.1 m north. A robot facing north receives `[0.02, -0.08]`. The negative second number means the waypoint is to its right. [The numerical tests](tests/test_thesis_contract.py) work through this example and the grid boundaries.
+For example, consider a route going 0.4 m east and then north. At its start the sub-goal lies 0.4 m east and 0.1 m north. For a robot facing north, the stored observation is `[0.02, -0.08]`. The current encoder restores `[0.10, -0.40]` in metres before the goal layer. The negative second number means the waypoint is to its right. The [observation tests](tests/test_thesis_contract.py) and [goal layer tests](tests/test_meng_ppo.py) cover both representations.
 
 The [scene graph](../turtlebot4/build_hospital.py) reports motion relative to the authored chassis origin. In the hospital the origin is approximately (0.597, −0.259) m with zero yaw. An initial reported (3.548, 0.563) m therefore maps to (4.145, 0.304) m on the route. Resetting the robot does not change this transform. Use the topic pose for both projection and rotation into the robot frame. A separate path projection from the true chassis position supplies the scoring target for the heading reward. The actor has no world pose, route, crowd list, camera image or contact flag in its input. [Wheel integration](odometry.py) and [wheel–IMU fusion](fused_odometry.py) support separate drift experiments. True chassis position still determines arrival and progress in those experiments.
 
 ## 3. Inside the network
 
-Use `MengFigure2Features` in [policy.py](policy.py). The similarly named `MengFeatures` belongs to the legacy static fixture. The dimensions below omit the batch axis. See [thesis Fig. 4.3](../../Thesis.pdf#page=66) and Meng Figs. 2–4.
+Use `MengFigure2Features` in [policy.py](policy.py) with [the active PPO settings](ppo_config.py). The similarly named `MengFeatures` belongs to the legacy static fixture. The dimensions below omit the batch axis. See [thesis Fig. 4.3](../../Thesis.pdf#page=66) and Meng Figs. 2–4.
 
 | Path | Operation | Output |
 |---|---|---|
 | Spatial | Two stride-2 convolutions produce 64 maps of 20 × 20. Efficient multi-scale attention (EMA) combines row, column and local information in eight groups. Average-pool each map to 4 × 4. | 1,024 |
-| Mobile | A stride-4 convolution produces 32 maps of 20 × 20. Two residual mobile inverted bottlenecks expand, filter each channel and project back. CBAM weights channels and then locations. Pool to 4 × 4 and project the 512 values. | 256 |
-| Sub-goal | Two fully connected layers encode the two coordinates. | 64 |
+| Mobile | A stride-4 convolution produces 32 maps of 20 × 20. Two residual mobile blocks expand, filter each channel, project back and apply dropout before addition. CBAM weights channels and then locations. Flatten 32 × 20 × 20 directly into FC256. | 256 |
+| Sub-goal | Restore the clipped displacement in metres for new models. Two fully connected layers encode the two coordinates. | 64 |
 | Shared | Concatenate in **goal, spatial, mobile** order. Project 1,344 inputs through a rectified linear layer. | 256 |
-| Actor | A hidden layer of width 256 feeds two Gaussian means. Two learned log standard deviations are shared across observations. | Two Gaussian means and shared log deviations |
+| Actor | A hidden layer of width 256 feeds a forward and a yaw output for each view. The policy combines the two yaw outputs before sampling. | Two Gaussian means and shared log deviations |
 | Critic | A hidden layer of width 128 feeds a single value prediction. | Estimated discounted return |
 
-The prose in Meng §3.2 describes the convolutions before the mobile blocks. Fig. 2 draws separate paths from the raster. The implementation follows that drawing and the parallel paths in thesis Figs. 3.1 and 4.3. The pooling sizes, strides and normalisation are implementation choices. Meng Fig. 3(a) shows dropout. This version omits it and uses GroupNorm in the mobile blocks. At unchanged weights, PPO should assign the same likelihood to a stored action during collection and optimisation, even when its neighbours in the minibatch change. [The likelihood test](tests/test_meng_ppo.py) permutes a batch to check that property. [The checkpoint check](../examples/thesis_4_4_4/heads.py) separately traces gradients from each head through both LiDAR paths, the goal embedding and fusion.
+Meng §3.2 describes the convolutions before the mobile blocks. Fig. 2 draws parallel paths from the raster. Fresh runs follow the diagram, including the direct CBAM-to-FC connection. This makes the current policy larger than the one in [thesis Fig. 4.3](../../Thesis.pdf#page=66). The mobile projection alone has 12,800 × 256 weights. The full policy has 3,754,924 trainable parameters. The 32-channel mobile input projection, number of blocks, strides, activation functions, grouping and pooled dimensions remain local choices.
+
+Fig. 4 shows GroupNorm inside EMA. Fig. 3(a) shows dropout after each mobile projection and before the residual sum. The paper gives no dropout rate or mask schedule. We use 10% dropout and draw independent masks for the two blocks once per rollout. Reuse them across all 512 decisions and ten epochs so identical weights give a stored action the same likelihood before the first update, even after minibatch shuffling. A new rollout draws new masks. Inference uses the full network. [Tests](tests/test_meng_ppo.py) exercise likelihoods, gradients, SB3 training and reload.
+
+**Mirrored yaw.** New hospital training uses [MirroredYawPolicy](policy.py), a local adaptation of the actor. For each observation, reflect the entire temporal raster by reversing its rows, which encode the lateral coordinate. Negate the left component of the goal and preserve forward displacement. Both views use the same encoder, actor and rollout masks. The critic uses only the original view.
+
+If the actor gives raw means `(v, w)` on the original input and `(v_m, w_m)` on its reflection, PPO uses `(v, (w − w_m)/2)` for the Gaussian mean. The two views form one batch and the model samples one action per real observation. Collection, likelihood evaluation and deterministic prediction share this calculation. A mirrored scene therefore has opposite mean yaw. The two target sides of a single asymmetric scene need not produce opposite turns. A perfectly symmetric scene with a centred goal gives zero mean yaw, even if an obstacle ahead requires a choice of side.
+
+Older checkpoints, including those with metre inputs, retain their own policy class. The tensor shapes alone cannot identify mirrored yaw.
+
+The archived policy has 609,516 parameters. Its saved configuration omits the dropout argument. That selects the original mobile GroupNorm layers and extra pooling for [historical replay](../examples/thesis_4_4_4/README.md).
 
 ## 4. From a sample to a wheel command
 
@@ -65,22 +75,31 @@ The wheel outputs are radians per second. Positive yaw turns left. A straight st
 
 ## 5. Why an action earned its reward
 
-[reward_outcome and heading_reward](isaac_episode.py) implement the four terms in Meng Eqs. 2–10. [Thesis §4.6.1](../../Thesis.pdf#page=68) specifies the operational choices. The heading search affects the reward only. It never replaces a sampled steering command.
+[reward_outcome and heading_reward](isaac_episode.py) implement the four terms in Meng Eqs. 2–6 with the grid in Eq. 8 and clearance test in Eq. 9. [Thesis §4.6.1](../../Thesis.pdf#page=68) documents the rules used for the published trials. Fresh runs use strict arrival, distance-based obstacle costs, the signed turn threshold and the nearest eligible return in each group of six beams for heading. The heading search affects the reward only. It never replaces a sampled steering command.
 
 | Term | Calculation after the command |
 |---|---|
 | Goal | 3.2 times the decrease in straight-line distance to the **final target** in metres. Replace this term with +20 on arrival or −20 on timeout. |
-| Obstacle | −20 on a side contact or a raw hit within 0.30 m of the chassis centre. Otherwise subtract 0.2 per metre of shortfall below 1.2 m. Include hits below the LiDAR minimum range in this check. |
-| Rotation | Subtract 0.2 per rad/s of commanded yaw magnitude above 0.5 rad/s. The cap of 0.5 cannot bind within the permitted ±2 rad/s. |
+| Obstacle | Use distance d to the closest raw hit, including hits below the LiDAR minimum range. Apply −20 for d ≤ 0.30 m, −0.2 × (1.20 − d) for 0.30 < d < 1.20 m and zero otherwise. |
+| Rotation | For commanded yaw ω > +0.5 rad/s, subtract 0.2 × (abs(ω) − 0.5), capped at 0.5. Otherwise the term is zero. At +2 rad/s it is −0.30 and at −2 rad/s it is zero. |
 | Heading | Add `0.6 × (π/6 − absolute deviation)` for the closest feasible heading relative to the limited **sub-goal** bearing. Use the new pose, projection and sweep. |
 
-The clearance distance is measured from the centre to a hit, without subtracting the footprint radius. A physical side impact requires a robot contact whose normal has an absolute vertical component below 0.65. This filters out floor support. An object entirely below the scan plane can produce no LiDAR return, as discussed in [§4.6.3](../../Thesis.pdf#page=71). Physical contact can still end a leg.
+The clearance distance is measured from the centre to a hit, without subtracting the footprint radius. A physical side impact requires a robot contact whose normal has an absolute vertical component below 0.65. This filters out floor support. An object entirely below the scan plane can produce no LiDAR return, as discussed in [§4.6.3](../../Thesis.pdf#page=71). Physical contact still ends a leg and counts as a collision. In the [recorded stair impact](../../Thesis.pdf#page=77), the nearest return was about 0.389 m away. The original controller assigned −20 for the contact. Applying Eq. 3 to the same return gives an obstacle term of about −0.162.
 
-**Reading the paper's ambiguities.** The printed condition in Eq. 4 uses a signed yaw rate while the expression uses its magnitude. The thesis applies the threshold in both directions. The text on p. 5 describes the nearest point per six beams, while Algorithm 1 refers to every sixth point. We retain the nearest eligible point in each group of six original slots. A missing beam leaves a hole. Eligible base-frame points lie in the forward half-plane at distance strictly below 5 m.
+**Heading selection.** [Meng et al.](https://doi.org/10.1007/s44443-025-00357-z) give conflicting instructions on pp. 5–6. We follow the nearest-return rule in the page 5 prose. Algorithm 1 instead lists every sixth point. The search uses the fixed grid in Eq. 8 despite the mention of random sampling on page 6. The authors’ actual training code has not been verified.
 
-The paper also mentions random sampling on p. 6. The implementation takes the explicit grid from Eq. 8 and applies Eqs. 6 and 9. Limit the bearing to ±90°, then, if obstacles remain, examine −90°, −87°, …, +87°. A candidate must be at least 0.2 rad from **every** retained direction in absolute angle. The code keeps the first computed minimum for equal deviations. With no eligible obstacle the deviation is zero. With no feasible candidate the chosen angle is +90°, following the initial value in Algorithm 1.
+1. Clip the sub-goal bearing to ±90° (Eq. 6). Group the original slots of the latest sweep as 1–6, 7–12 and so on. Missing returns keep their slots. Eligible returns have base-frame distances strictly between 0 and 5 m and bearings within ±90°, including both boundaries. Choose the closest eligible return per group, including a partial final group. Skip empty groups. For equal distances take the earlier slot.
+2. With no retained obstacle, use the clipped bearing directly. Otherwise evaluate Eq. 8 on the same 60 headings every time. For integer i from 0 to 59, use (i − 30) × π/60. This gives −90°, −87°, …, 0°, …, +87°. The search consumes no random numbers.
+3. Apply Eq. 9 to each retained obstacle. A candidate qualifies only if **every absolute angular difference is ≥ 0.2 rad** (about 11.46°). Both bearings lie within ±90°, so no wrapping is needed. A return at +80° rules out nearby candidates on both sides but leaves straight ahead available. Algorithm 1’s signed inequality would discard straight ahead.
+4. Choose the feasible grid angle closest to the clipped sub-goal. The last equal minimum wins. If none qualifies, keep the initial +90°. This is a reference angle for the reward. The robot still executes the policy command.
 
-**Endings.** Collision wins over arrival within 0.30 m, which wins over the 600-action deadline. On collision the progress term remains active. All four terms contribute even on the last action. The three outcomes are terminal for this task. The static fixture treats its shorter time limit as truncation instead.
+In the [synthetic corridor test](tests/test_isaac_episode.py), the robot is centred between walls 2 m apart with a sub-goal 0.5 m straight ahead. The 27 retained returns leave a feasible interval of about −0.64° to +5.74°. Both 0° and +3° qualify. The search chooses 0° and scores +0.314. Each of the six possible beam offsets gives the same score.
+
+With the walls 1.8 m apart and the same grouping, Eq. 9 leaves only −0.65° to −0.37°. No grid angle fits, so the reward uses +90° and scores −0.628 even though the path ahead is physically clear. These are single-scan scores. The test runs no policy.
+
+The [archived replay](../examples/thesis_4_4_4/archived_episode.py) uses the same six-beam rule and Eqs. 8 and 9. It preserves the original grid arithmetic and chooses the first equally close heading.
+
+**Endings.** Collision takes priority, followed by arrival and then the 1,200-action deadline (120 simulated seconds per target). At exactly 0.30 m from the destination, the robot still earns progress on an ordinary step and receives −20 for the goal term at the deadline. Arrival requires a smaller distance (Meng Eq. 2). A raw obstacle hit at exactly 0.30 m still counts as a collision (Eq. 3). On collision the progress term remains active. All four terms contribute even on the last action. The three outcomes are terminal for this task. The static fixture treats its shorter time limit as truncation instead.
 
 ### A real row from the training journal
 
@@ -94,7 +113,7 @@ heading      −1.570796
 total       −21.883009
 ```
 
-The obstacle term alone is −20. All four terms were negative. This row's sub-goal belongs to the state after the command. To explain the input that produced the command, start with the preceding observation, or the reset observation for action one. The journal stores observation hashes. A hash can verify an input but cannot reconstruct its pixels.
+These recorded values use the symmetric turn cost and the nearest eligible return per group of six. Changing only the turn cost to Eq. 4 would give zero rotation cost and a total of −21.600102. The journal lacks the original scan slots needed to check the heading term under the current tie rule. The current total requires a fresh run. A fresh policy can take different actions after its first update. This row's sub-goal belongs to the state after the command. To explain the input that produced the command, start with the preceding observation, or the reset observation for action one. The journal stores observation hashes. A hash can verify an input but cannot reconstruct its pixels.
 
 ## 6. What PPO learns and what gets saved
 
@@ -110,7 +129,7 @@ The 51,200-action periodic save runs during collection, before optimisation. The
 
 ## 7. What constitutes a comparison
 
-[The manifest](evaluation_manifest.py) fixes the robot start, 25 legs and four crowd schedules. [Geometry qualification](qualify_geometry.py) budgets 25 × 60 = 1,500 s of walking per round. [Asset checks](usd_assets.py) cover referenced USD dependencies. [Provenance](provenance.py) links a final checkpoint to training records. Receipts compare the bytes of the Python modules recorded by [source_state](provenance.py). Even a comment in one of those modules changes its hash. Markdown edits alone do not change these hashes. Check the Git revision and working tree separately.
+[The manifest](evaluation_manifest.py) fixes the robot start, 25 legs and four crowd schedules. [Geometry qualification](qualify_geometry.py) budgets 25 × 120 = 3,000 s of walking per round. To extend an older panel, retain the original starts, routes and walking paths, append seeded paths and save a new manifest with its own digest. The ordinary evaluator rejects the original 60 s manifest. [Asset checks](usd_assets.py) cover referenced USD dependencies. [Provenance](provenance.py) links a final checkpoint to training records. Receipts compare the bytes of the Python modules recorded by [source_state](provenance.py). Even a comment in one of those modules changes its hash. Markdown edits alone do not change these hashes. Check the Git revision and working tree separately.
 
 [Sequential evaluation](sequential.py) keeps the actual pose, clock, crowd and scan history across a successful switch. It restarts the leg timer, route projection and distance reference. One failure stops that round. If leg 2 fails after one arrival, 23 targets remain unattempted. The [report](reporting.py) uses 100 scheduled slots for coverage, attempts for failure rates and successful segments for travel metrics. Across seeds, each policy contributes one estimate. A policy without arrivals contributes no travel time.
 

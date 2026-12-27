@@ -71,6 +71,52 @@ class Backend:
 
 
 class TourTests(unittest.TestCase):
+    def test_full_round_covers_25_two_minute_targets_and_preserves_old_walks(self):
+        from types import SimpleNamespace
+        from drl_baseline.evaluation_manifest import ROUND_BUDGET_S, validate
+        from drl_baseline.hospital_navigation import Pedestrians
+        from drl_baseline.qualify_geometry import extend_panel
+
+        self.assertEqual(PROTOCOL["target_deadline_actions"], 1200)
+        self.assertEqual(ROUND_BUDGET_S, 3000)
+        old = fixture()
+        old["environment"]["crowd_count"] = 1
+        old["protocol"] = dict(
+            PROTOCOL, target_deadline_actions=600,
+            round_start="restore robot start and frozen crowd state; settle 30 physics ticks with a static crowd; clear history; one scan",
+        )
+        # A longer deadline alone cannot qualify a single-scan panel for today's observations.
+        with self.assertRaisesRegex(ManifestError, "protocol"):
+            validate(seal(dict(old, protocol=dict(old["protocol"], target_deadline_actions=1200))))
+        for i, spec in enumerate(old["rounds"]):
+            spec.update(crowd=dict(positions=[[i, 0, 0]], speeds=[1], waypoints=[1],
+                                   paths=[[[i, 0, 0], [1000, 0, 0]]]),
+                        continuation_seconds=1500, continuations=[[[[1000, 0, 0], [2000, 0, 0]]]])
+        old = seal(dict(old, purpose="formal", split="test"))
+        from drl_baseline.evaluation_manifest import load_test_for_extension
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "old.json"
+            source.write_text(json.dumps(old))
+            self.assertEqual(load_test_for_extension(source), old)
+            source.write_text(json.dumps(seal(dict(old, split="validation"))))
+            with self.assertRaisesRegex(ManifestError, "formal test"):
+                load_test_for_extension(source)
+        with self.assertRaisesRegex(ManifestError, "protocol"):
+            validate(old)
+        crowd = Pedestrians.__new__(Pedestrians)
+        crowd.navigation = SimpleNamespace(seed=lambda *args: None)
+        crowd._path = lambda start: np.stack([start, start + [500., 0., 0.]])
+        extended = extend_panel(SimpleNamespace(pedestrians=crowd), old)
+        self.assertEqual(extended["extended_from_sha256"], old["sha256"])
+        for spec, original in zip(extended["rounds"], old["rounds"]):
+            self.assertEqual(spec["continuation_seconds"], 3000)
+            self.assertEqual(len(original["continuations"][0]), 1)
+            self.assertEqual(spec["continuations"][0][:1], original["continuations"][0])
+            self.assertEqual(spec["continuations"][0][1][0], [2000., 0., 0.])
+        extended["rounds"][0]["continuations"] = old["rounds"][0]["continuations"]
+        with self.assertRaisesRegex(ManifestError, "distance"):
+            validate(seal(extended))
+
     def test_continuity_and_metrics(self):
         backend = Backend()
         rounds, invalidated = evaluate(backend, lambda _: [0, 0], fixture())

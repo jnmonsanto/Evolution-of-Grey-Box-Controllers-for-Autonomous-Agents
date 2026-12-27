@@ -47,7 +47,9 @@ def _rounded(values):
 
 
 def run_round(backend, policy, manifest, round_spec):
-    deadline = PROTOCOL["target_deadline_actions"]
+    # The archived reader has an explicit shorter per-target clock. Formal manifests
+    # already passed the strict protocol check before a round begins.
+    deadline = manifest.get("protocol", PROTOCOL)["target_deadline_actions"]
     tolerance = PROTOCOL["final_goal_tolerance_m"]
     targets = manifest["targets"]
     # Use three independent checksums. A stationary robot could otherwise hide a different scan or a
@@ -71,8 +73,8 @@ def run_round(backend, policy, manifest, round_spec):
     observation, info = backend.start_round(manifest["robot_start"], round_spec["crowd"],
                                             round_spec["crowd_continuation_seed"], targets[0]["route"], **replay)
     for index, target in enumerate(targets):
-        # On arrival, the robot may still be up to 30 cm from the waypoint. Carry its actual
-        # pose into the next projection.
+        # Arrival requires less than 30 cm to the target. Carry the actual pose into the
+        # next projection.
         if index:
             observation, info = backend.set_target(target["route"])
         # Sample every leg start. At a switch the clock stays still but the goal changes.

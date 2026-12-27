@@ -16,7 +16,8 @@ import numpy as np
 EXAMPLES = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(EXAMPLES / "thesis_4_4_4"), str(EXAMPLES.parent)]
 from records import DATA, check, read, verify
-from drl_baseline.evaluation_manifest import file_sha256, load
+from drl_baseline.evaluation_manifest import TARGET_DEADLINE_ACTIONS, file_sha256, load, load_archived_panel
+from drl_baseline.ppo_config import short_run_config
 from drl_baseline.odometry import goal_input
 from drl_baseline.ros_odometry import route_pose
 from drl_baseline.route_progress import RouteProgress
@@ -43,6 +44,7 @@ def outcome(row):
 def audit_trace(folder, summary, routes):
     """Rebuild both projections, the policy input and truth-based outcome for every step."""
     via_ros = summary["pose_source"] == "ros-odom"
+    deadline = summary.get("target_deadline_actions", 600)  # Original traces predate this field.
     count = starts = samples = tick = 0
     worst_stamp_ns = 0
     max_xy = max_yaw = 0.
@@ -92,8 +94,9 @@ def audit_trace(folder, summary, routes):
             # Use the independent chassis distance to reconstruct progress and
             # terminal priority. The heading search itself requires the raw scan.
             hit = r["contact"] or r["clearance_m"] <= .3
-            arrival = distance <= .3 and not hit
-            timeout = len(segments[-1]) == 600 and not (arrival or hit)
+            arrival = distance < .3 and not hit
+            check(len(segments[-1]) <= deadline, "Target exceeded its deadline")
+            timeout = len(segments[-1]) == deadline and not (arrival or hit)
             check((r["collision"], r["success"], r["timeout"]) == (hit, arrival, timeout), "Ending")
             value = 20 if arrival else -20 if timeout else 3.2 * (previous - distance)
             # math.dist and fsum round differently from the NumPy norm and
@@ -119,11 +122,17 @@ def compare_training(folder):
     """Join route records and the plain trace, then compare shared walks episode by episode."""
     info = get(folder, "summary.json")
     index = read_index(folder)
+    expected = dict(read("effective-config.json"), device=info.get("device", "cpu"))
+    if "target_deadline_actions" in info:
+        expected = short_run_config(expected, expected["device"])
+        panel = load(folder / "validation.json.gz")
+        check(info["target_deadline_actions"] == TARGET_DEADLINE_ACTIONS
+              and panel["sha256"] == info["panel_sha256"], "Training panel or target deadline")
     check(info["mode"] == "train" and info["actions"] == index["actions"] == 1024
           and info["seed"] == index["seed"] == 10 and info["pose_source"] == index["pose_source"]
           and info["checkpoint"] == file_sha256(folder / "turtlebot4_ppo.zip")
           and re.fullmatch(r"cpu|cuda:[0-9]+", info.get("device", "cpu"))
-          and get(folder, "config.json") == dict(read("effective-config.json"), device=info.get("device", "cpu")),
+          and get(folder, "config.json") == expected,
           "Training inputs")
     paths = list(episodes(folder))
     original = list(episodes(DATA))
@@ -178,7 +187,9 @@ def compare_validation(folder, mode, fit):
     check(info["mode"] == mode and all(info[k] == fit[k] for k in
           ("checkpoint", "final", "pose_source", "seed")), "Validation model or source mismatch")
     rounds = get(folder, "rounds.json")
-    panel = load(DATA / "A.json.gz")
+    check(all(info.get(k) == fit.get(k) for k in ("panel_sha256", "target_deadline_actions")),
+          "Validation panel or target deadline differs from training")
+    panel = load_archived_panel(DATA / "A.json.gz")
     routes = {t["index"]: t["route"] for t in panel["targets"]}
     attempted = [(r, t) for r in rounds for t in r["targets"] if t["status"] == "attempted"]
     check(len(rounds) == (4 if mode == "linked" else 25), "Wrong number of rounds")

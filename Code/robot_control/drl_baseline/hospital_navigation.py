@@ -299,7 +299,7 @@ class Pedestrians:
         # different trajectory.
         self.frozen_routes = None if continuations is None else [iter(paths) for paths in continuations]
 
-    def plan_continuations(self, state, seed, seconds):
+    def plan_continuations(self, state, seed, seconds, *, prefix=None):
         """Generate enough frozen walking paths to cover the full round action budget."""
         self.navigation.seed("crowd", seed)
         plans = []
@@ -310,7 +310,12 @@ class Pedestrians:
             # Subtract the untravelled part of the current path from the distance needed for the
             # entire round.
             remaining = speed * seconds - path_length(np.vstack((position, path[waypoint:])))
-            choices = []
+            # Extending a sealed validation panel must preserve every original path.
+            choices = [] if prefix is None else list(prefix[len(plans)])
+            for saved in choices:
+                start = path[-1]
+                path = np.asarray(saved)
+                remaining -= path_length(np.vstack((start, path[1:])))
             # Include a further path at exact equality because advance() renews a path on reaching
             # its final waypoint.
             while remaining >= 0:

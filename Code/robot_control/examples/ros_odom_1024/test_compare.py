@@ -40,6 +40,18 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(len(segments[0]), 1)
         self.assertEqual(stats["ros_samples"], 2)
 
+    def test_exact_goal_radius_keeps_the_episode_open(self):
+        # Truth is exactly 30 cm from the destination. Odometry is only 5 cm away.
+        self.route[-1] = [.3, 0.]
+        for row in self.rows:
+            row.update(destination=self.route[-1], sub_goal=self.route[-1],
+                       reward_goal=self.route[-1], goal_input=[float(np.float32(.01)), 0.])
+        self.rows[-1]["before_m"] = .3
+        self.audit()
+        self.rows[-1]["success"] = True
+        with self.assertRaisesRegex(ValueError, "Ending"):
+            self.audit()
+
     def test_incomplete_stream_is_rejected(self):
         self.rows.pop()
         with self.assertRaisesRegex(ValueError, "Incomplete"):
@@ -53,6 +65,21 @@ class TraceTests(unittest.TestCase):
     def test_reward_projection_cannot_use_policy_target(self):
         self.rows[-1]["reward_goal"] = [.75, 0.]
         with self.assertRaisesRegex(ValueError, "Scoring projection"):
+            self.audit()
+
+    def test_new_deadline_at_action_1200(self):
+        # A stopped robot stays in place after action 600 under the new protocol.
+        first = self.rows[1]
+        for action in range(2, 1201):
+            tick = 32 + 6 * action
+            msg = dict(first["ros"], sample=action + 1, tick=tick, stamp_ns=round(tick * 1e9 / 60))
+            self.rows.append(dict(first, action=action, ros=msg))
+        self.rows[-1].update(timeout=True, components=dict(goal=-20., heading=.25), reward=-19.75)
+        self.summary.update(actions=1200, target_deadline_actions=1200, endings=[1200],
+                            last_message=self.rows[-1]["ros"])
+        self.audit()
+        self.rows[600]["timeout"] = True
+        with self.assertRaisesRegex(ValueError, "Ending"):
             self.audit()
 
     def test_contact_and_clearance_count_once(self):

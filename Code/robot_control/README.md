@@ -4,7 +4,7 @@
 
 ## Choose the interface
 
-- [Run §4.6.4 with ROS odometry](examples/ros_odom_1024/README.md) runs 1,024 new actions, saves a separate checkpoint and checks both validation procedures.
+- [Run PPO with ROS odometry](examples/ros_odom_1024/README.md) for 1,024 new actions, a separate checkpoint and both validation procedures. Fresh runs use Meng Eqs. 8 and 9 with the nearest eligible return per six beams, a signed turn threshold and distance-based obstacle costs. Each target gets 120 s. See the [network changes](drl_baseline/WALKTHROUGH.md#3-inside-the-network) before comparing with the published trials.
 - [Replay the archived 21 December run](examples/thesis_4_4_4/README.md) checks the recorded training walks and both PPO updates, then validates the saved checkpoint on 25 legs with four recorded crowds.
 - [1,024-action PPO example](examples/ppo_1024/README.md) trains, saves and reloads the adapted controller, then runs the reloaded policy on a separate route with 34 pedestrians.
 - [Repeat training on saved paths](examples/ppo_1024/README.md#repeat-training-from-recorded-paths) starts PPO from the seed and checks every action and both updates against the new recording.
@@ -16,7 +16,7 @@
 
 ## Navigation guidance
 
-Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of up to five 10 Hz LiDAR scans. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
+Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of exactly five consecutive 10 Hz LiDAR scans from the first decision onward. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
 
 The archived direct-pose replay and single-route example keep their direct-pose defaults. Use `--pose-source ground-truth` to reproduce that guidance in the main CLI. Wheel and wheel–IMU guidance are separate experiments. Match the guidance source, package and environment across training, scripted qualification and validation.
 

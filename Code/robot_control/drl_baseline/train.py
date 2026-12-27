@@ -20,6 +20,7 @@ from pathlib import Path
 import traceback
 
 from .compute import check_cuda, check_policy, select_device
+from .evaluation_manifest import TARGET_DEADLINE_ACTIONS
 
 # Default assets are resolved from this module so the CLI works across checkouts. Isaac imports stay
 # inside functions until the chosen mode needs a simulator.
@@ -123,16 +124,24 @@ def evaluate(backend, args, scenarios):
 
 # Five actions are enough to fill the history and force the static fixture's time limit. This check
 # also runs before the legacy training and independent evaluation paths.
+def _verify_reset_scans(backend, info):
+    stamps = [stamp for stamp, _ in backend.history]
+    assert info["history_scans"] == 5 and info["scan_time_s"] == info["time_s"] == 0, info
+    assert stamps == [-0.4, -0.3, -0.2, -0.1, 0.0], stamps
+    return stamps
+
+
 def verify(backend, *, test_room=False):
     import numpy as np
 
     # A zero normalized action requests forward motion. Check the physical displacement and the
     # guidance signal independently.
     first, first_info = backend.reset(seed=4)
+    reset_stamps = _verify_reset_scans(backend, first_info)
     observation, reward, terminated, truncated, step = backend.step([0, 0])
     assert observation["lidar"].shape == (1, 80, 80)
     assert np.count_nonzero(observation["lidar"]) > 0 and np.isfinite(reward), step
-    assert step["time_s"] == 0.1 and step["history_scans"] == 2
+    assert step["time_s"] == 0.1 and step["history_scans"] == 5
     assert step["scan_time_s"] == 0.1
     assert step["pose"][0] > first_info["pose"][0], step
     initial_step = step["pose"].copy()
@@ -145,6 +154,7 @@ def verify(backend, *, test_room=False):
     if backend.pose_source == "wheel-imu":
         assert fusion["imu_ticks"] == 6 and fusion["wheel_m"] > 0, step
     second, second_info = backend.reset(seed=4)
+    _verify_reset_scans(backend, second_info)
     np.testing.assert_allclose(first_info["pose"], second_info["pose"], atol=1e-4)
     np.testing.assert_array_equal(first_info["goal_world_xy"], second_info["goal_world_xy"])
     np.testing.assert_array_equal(first["lidar"], second["lidar"])
@@ -201,7 +211,7 @@ def verify(backend, *, test_room=False):
         "pose_source": backend.pose_source, "fusion": fusion, "turns": turns,
         "guidance_forward_m": estimated_forward,
         "forward_m": float(initial_step[0] - first_info["pose"][0]),
-        "scan_times_s": stamps, "rays": len(backend.heading_beams),
+        "reset_scan_times_s": reset_stamps, "scan_times_s": stamps, "rays": len(backend.heading_beams),
         "repeated_reset": True, "history_scans": step["history_scans"],
         "time_limit": True, "goal_termination": True,
         "fixture_contact": True if test_room else None,
@@ -221,6 +231,7 @@ def verify_meng(backend):
     # five-action horizon for the timing assertions.
     for seed in MENG_SEEDS:
         first, info = backend.reset(seed=seed)
+        reset_stamps = _verify_reset_scans(backend, info)
         path = backend.route.copy()
         initial = crowd.positions.copy()
         np.testing.assert_allclose(crowd.rigid_bodies.get_transforms()[crowd.indices, :3],
@@ -229,7 +240,7 @@ def verify_meng(backend):
         assert np.count_nonzero(first["lidar"]) > 0
         for _ in range(5):
             _, reward, terminated, truncated, step = backend.step([-1, 0])
-            assert np.isfinite(reward)
+            assert step["history_scans"] == 5 and np.isfinite(reward), step
             counts.append(backend.crowd_beams)
             if terminated or truncated:
                 break
@@ -248,11 +259,13 @@ def verify_meng(backend):
     assert np.all(movement > 0.02), movement
 
     repeat, repeated_info = backend.reset(seed=seed)
+    _verify_reset_scans(backend, repeated_info)
     np.testing.assert_allclose(info["pose"], repeated_info["pose"], atol=1e-4)
     np.testing.assert_array_equal(path, backend.route)
     np.testing.assert_array_equal(initial, crowd.positions)
     np.testing.assert_array_equal(first["lidar"], repeat["lidar"])
-    backend.reset(seed=next(other for other in MENG_SEEDS if other != seed))
+    _, other_info = backend.reset(seed=next(other for other in MENG_SEEDS if other != seed))
+    _verify_reset_scans(backend, other_info)
     assert not np.allclose(path[0], backend.route[0])
     counts.append(backend.crowd_beams)
 
@@ -264,7 +277,8 @@ def verify_meng(backend):
         backend._scan((x - 0.65, y, z, -backend.sweep_yaw))
         counts.append(backend.crowd_beams)
     assert max(counts) > 0, "No pedestrian returned a valid PhysX LiDAR beam"
-    print(json.dumps({"history_scans": step["history_scans"], "rays": len(backend.heading_beams),
+    print(json.dumps({"reset_scan_times_s": reset_stamps,
+                      "history_scans": step["history_scans"], "rays": len(backend.heading_beams),
                       "crowd_count": len(initial), "minimum_moved_m": float(movement.min()),
                       "pedestrian_beams": max(counts), "repeat_reset": True,
                       "evaluation_routes": len(backend.evaluation_routes),
@@ -281,8 +295,8 @@ def train(backend, args, scenarios):
     from stable_baselines3.common.monitor import Monitor
 
     from .hospital_navigation import corridor_overlap, endpoint_conflict
-    from .policy import MengFeatures, MengFigure2Features
-    from .ppo_config import MENG_PPO, StepLearningRate, effective_config
+    from .policy import MengFeatures, MengFigure2Features, MengRolloutMasks, MirroredYawPolicy
+    from .ppo_config import MENG_PPO, StepLearningRate, effective_config, meng_policy_kwargs
     from .provenance import collect, record_checkpoint
 
     manifest = getattr(args, "loaded_manifest", None)
@@ -385,17 +399,14 @@ def train(backend, args, scenarios):
     # erase the intended scale.
     policy_kwargs = {"features_extractor_class": MengFeatures, "normalize_images": False}
     if backend.navigation:
-        # Thesis Fig. 4.3. The shared extractor returns 256 values. SB3 adds the separate hidden
-        # layers and the output layers for the Gaussian means and scalar value.
-        policy_kwargs.update(features_extractor_class=MengFigure2Features,
-                             net_arch={"pi": [256], "vf": [128]})
+        policy_kwargs = meng_policy_kwargs(MengFigure2Features)
     # The static fixture keeps its historical constant rate; Meng uses the agreed step.
     schedule = StepLearningRate(args.steps) if backend.navigation else None
     recipe = {key: MENG_PPO[key] for key in ("n_epochs", "gamma", "ent_coef", "vf_coef")}
     # With one environment, 512 actions supply four minibatches per epoch. Ten epochs give 40 Adam
     # steps per rollout, even when that rollout spans several episodes.
     model = PPO(
-        "MultiInputPolicy", env, device=args.device, seed=args.seed,
+        MirroredYawPolicy if backend.navigation else "MultiInputPolicy", env, device=args.device, seed=args.seed,
         n_steps=args.rollout, batch_size=args.batch_size,
         learning_rate=schedule if schedule is not None else 0.001, **recipe,
         policy_kwargs=policy_kwargs,
@@ -417,6 +428,7 @@ def train(backend, args, scenarios):
         name_prefix="turtlebot4_ppo",
     ) if args.checkpoint_every else None
     if backend.navigation:
+        callbacks = [MengRolloutMasks()] + ([callbacks] if callbacks else [])
         paths = TrainingPaths(backend, args.output, args.steps, args.seed, getattr(args, "replay_training", None))
     start = time.monotonic()
     # Close journals on both success and interruption. A final index certifies the path count only
@@ -743,9 +755,9 @@ def main():
         if manifest is None or manifest["purpose"] != "formal":
             parser.error("Meng training requires a frozen formal --evaluation-manifest")
         if (args.steps, args.rollout, args.batch_size, args.episode_steps) not in (
-            (512000, 512, 128, None), (512000, 512, 128, 600)
+            (512000, 512, 128, None), (512000, 512, 128, TARGET_DEADLINE_ACTIONS)
         ):
-            parser.error("Meng training uses 512,000 actions, rollout 512, batch 128 and deadline 600")
+            parser.error("Meng training uses 512,000 actions, rollout 512, batch 128 and deadline 1200")
         from .evaluation_manifest import held_out_pairs
         from .hospital_navigation import endpoint_conflict
 
@@ -763,8 +775,8 @@ def main():
         from .provenance import source_state
         if not source_state().get("clean"):
             parser.error("Meng training requires a reviewed clean Git revision")
-    if tour_mode and args.episode_steps not in (None, 600):
-        parser.error("Sequential tours use a 600-action deadline")
+    if tour_mode and args.episode_steps not in (None, TARGET_DEADLINE_ACTIONS):
+        parser.error("Sequential tours use a 1,200-action deadline")
     if args.mode == "evaluate-sequential" and args.checkpoint:
         if not args.checkpoint.is_file():
             parser.error("Sequential checkpoint does not exist")
@@ -916,7 +928,7 @@ def main():
         elif not populated:
             verify(backend, test_room=args.test_room)
         if args.mode not in ("verify", "verify-meng"):
-            backend.max_steps = args.episode_steps or (600 if populated else 300)
+            backend.max_steps = args.episode_steps or (TARGET_DEADLINE_ACTIONS if populated else 300)
             if args.mode == "freeze-tour":
                 freeze_tour(backend, args, environment)
                 return

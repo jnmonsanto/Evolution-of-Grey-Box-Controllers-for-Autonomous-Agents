@@ -6,13 +6,15 @@ The study asks how far an evolved tree can explain a robot’s choice of motion 
 
 [Follow one decision through the code](robot_control/drl_baseline/WALKTHROUGH.md) to see how scans and a waypoint become a wheel command, a reward and a PPO update.
 
-For [§4.6.4](Thesis.pdf#page=74), follow [ROS odometry training and validation](robot_control/examples/ros_odom_1024/README.md). The robot uses `/turtlebot4/odom` to follow waypoints and form the relative sub-goal. Isaac supplies the true pose for rewards and evaluation.
+**Training version.** The 25 December trials and fresh runs both use the nearest eligible return per six beams and the fixed heading grid. The thesis reports symmetric turning costs and a −20 obstacle penalty on physical contact. Fresh runs use [the signed turn threshold and distance-based obstacle costs](robot_control/drl_baseline/WALKTHROUGH.md#5-why-an-action-earned-its-reward). Arrival requires less than 0.30 m. Fresh runs also use a 120 s target limit, mobile dropout and the [direct CBAM projection](robot_control/drl_baseline/WALKTHROUGH.md#3-inside-the-network). To reproduce the earlier procedure, use the [25 December code](https://github.com/jnmonsanto/Evolution-of-Grey-Box-Controllers-for-Autonomous-Agents/tree/52295e20ceceaa4f05082d8922d7704837d9b1cd/Code) with its matching runtime and assets.
+
+For the procedure in [§4.6.4](Thesis.pdf#page=74), follow [ROS odometry training and validation](robot_control/examples/ros_odom_1024/README.md). The robot uses `/turtlebot4/odom` to follow waypoints and form the relative sub-goal. Isaac supplies the true pose for rewards and evaluation.
 
 ## Choose a workflow
 
 | Goal | Command after [shared setup](#shared-setup) | What happens |
 | --- | --- | --- |
-| [Run thesis §4.6.4](#run-the-ros-experiment) | `measure.py` and `compare.py` | Train with ROS 2 odometry, reload the policy and check four linked rounds and 25 separate starts |
+| [Run the ROS procedure](#run-the-ros-experiment) | `measure.py` and `compare.py` | Train with ROS 2 odometry, reload the policy and check four linked rounds and 25 separate starts |
 | [Replay the archived direct-pose run](#replay-the-archived-direct-pose-run) | `records.py` or `replay.py` | Inspect the 21 December tables or repeat that checkpoint’s validation |
 | [Train PPO for 1,024 actions](#train-ppo-for-1024-actions) | `run.py` | Two PPO updates, checkpoint save and reload, then one validation route with 34 moving pedestrians |
 | [Check the simulator without learning](#simulator-checks-without-learning) | `verify` or `verify-meng` | Inspect the scene, sensors and episode endings without updating weights or saving a policy |
@@ -98,7 +100,7 @@ See [additional route, direction, contact and timeout checks](robot_control/exam
 
 ## What the policy sees
 
-Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of up to five 10 Hz LiDAR scans. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
+Meng PPO training and validation use `--pose-source ros-odom` by default. The subscriber reads `/turtlebot4/odom` from the simulated robot’s State graph. It aligns the reported position and heading to the route with the fixed scene transform. The policy receives a relative sub-goal up to 0.5 m along the route from the projection and an 80 × 80 grid of exactly five consecutive 10 Hz LiDAR scans from the first decision onward. Isaac’s true pose supplies rewards and evaluation independently. The simulated publisher derives its measurements from chassis motion. The experiment adds no drift.
 
 The archived direct-pose replay and single-route example keep their direct-pose defaults. Use `--pose-source ground-truth` to reproduce that guidance in the main CLI. Wheel and wheel–IMU guidance are separate experiments. Match the guidance source, package and environment across training, scripted qualification and validation.
 

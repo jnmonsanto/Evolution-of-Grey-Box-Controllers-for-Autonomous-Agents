@@ -6,6 +6,9 @@ import numpy as np
 
 from .observations import local_goal
 
+# Keep the observation contract common to new and archived checkpoints.
+GOAL_SCALE_M = 5.0
+
 
 # The simulator and ROS wrappers pass scalar-first components here. Normalise before extracting the
 # yaw to avoid treating quaternion scale as rotation.
@@ -21,7 +24,7 @@ def goal_input(pose, goal):
     """Planar pose and target must share the same reference frame."""
     # Express displacement in the current base frame before scaling. One unit corresponds to 5 m, so
     # a waypoint half a metre straight ahead becomes (0.1, 0).
-    return np.clip(local_goal(pose, goal) / 5.0, -1, 1)
+    return np.clip(local_goal(pose, goal) / GOAL_SCALE_M, -1, 1)
 
 
 def ros_goal_input(msg, goal, frame, base):

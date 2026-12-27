@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from .evaluation_manifest import inside_goal_radius
+from .floor_contacts import FLOOR, FloorSupport
 from .hospital_navigation import (CROWD_ROOT, EVALUATION_ROUTES, EVALUATION_SEED,
                                   HospitalNavigation, Pedestrians, crowd_settings)
 from .meng_lidar import A1_PROFILE, HOKUYO_PROFILE, SCAN_HZ
@@ -30,6 +32,10 @@ WHEEL_SEPARATION = 0.233  # Metres between left and right wheel centres.
 LINEAR_LIMIT = 0.5
 ANGULAR_LIMIT = 2.0
 SETTLE_TICKS = 30  # Half a simulated second, outside the episode clock.
+# Meng Eq. 8 with N = 60. Centre the integer indices so opposing bearings are exact negatives.
+HEADING_COUNT = 60
+HEADING_GRID = (np.arange(HEADING_COUNT) - HEADING_COUNT // 2) * (math.pi / HEADING_COUNT)
+HEADING_GRID.setflags(write=False)
 
 
 def sweep_yaw(profile, mount_yaw):
@@ -39,50 +45,61 @@ def sweep_yaw(profile, mount_yaw):
     return 0.0 if profile == HOKUYO_PROFILE else mount_yaw
 
 
+def _select_heading(target, obstacles, candidates):
+    """Select the closest grid heading satisfying Meng Eq. 9 for every return."""
+    # Both bearings are in [−π/2, π/2]. The absolute difference is already the
+    # shortest angular separation. Eq. 9 allows exactly 0.2 rad on either side.
+    gaps = np.abs(candidates[:, None] - obstacles)
+    feasible = candidates[np.all(gaps >= 0.2, axis=1)]
+    if not feasible.size:
+        return math.pi / 2
+    # Algorithm 1, line 10 replaces the incumbent on equality, so the last closest candidate wins.
+    reverse = feasible[::-1]
+    return float(reverse[np.argmin(abs(reverse - target))])
+
+
+def _nearest_heading_bearings(beam_points):
+    """Keep the closest eligible base-frame return in each six-beam group (Meng, p. 5)."""
+    ranges = np.linalg.norm(beam_points, axis=1)
+    bearings = np.arctan2(beam_points[:, 1], beam_points[:, 0])
+    valid = (ranges > 0) & (ranges < 5) & (abs(bearings) <= math.pi / 2)
+    # Mask misses in place so they never shift group boundaries. A short last group still counts.
+    ranges[~valid] = np.inf
+    if len(ranges) % 6:
+        ranges = np.pad(ranges, (0, -len(ranges) % 6), constant_values=np.inf)
+    groups = ranges.reshape(-1, 6)
+    rows = np.flatnonzero(np.isfinite(groups).any(axis=1))
+    # The first original slot wins a distance tie. Empty groups contribute no bearing.
+    return bearings[6 * rows + np.argmin(groups[rows], axis=1)]
+
+
 def heading_reward(relative_goal, beam_points):
-    """Select the closest feasible direction on Meng's deterministic 60-heading grid."""
-    # Meng Eqs. 5–9. Score the sub-goal after motion. The forward half-plane constrains the reward
-    # search even though the policy sees a full turn of LiDAR.
-    target = float(np.clip(math.atan2(relative_goal[1], relative_goal[0]), -np.pi / 2, np.pi / 2))
-    distances = np.linalg.norm(beam_points, axis=1)
-    angles = np.arctan2(beam_points[:, 1], beam_points[:, 0])
-    # These are ranges from the base centre after applying the mount offset. NaN slots fail the
-    # eligibility checks.
-    eligible = (distances > 0) & (distances < 5) & (abs(angles) <= np.pi / 2)
-    # Keep invalid beam slots so missing returns do not shift group boundaries.
-    masked = np.where(eligible, distances, np.inf)
-    # Pad the final incomplete group with infinity so it cannot win a minimum.
-    groups = np.pad(masked, (0, -len(masked) % 6), constant_values=np.inf).reshape(-1, 6)
-    populated = np.flatnonzero(np.isfinite(groups).any(axis=1))
-    # Convert each winning within-group index back to the full sweep before looking up its bearing.
-    obstacles = angles[6 * populated + np.argmin(groups[populated], axis=1)]
-    # An empty forward view gives zero deviation. A completely blocked search uses +π/2 instead.
-    chosen = target
-    if obstacles.size:
-        # Use Eq. 8's half-open grid, then Eq. 9's absolute angular gap. All angles here are in
-        # [−π/2, π/2].
-        candidates = np.linspace(-np.pi / 2, np.pi / 2, 60, endpoint=False)
-        feasible = candidates[np.all(abs(candidates[:, None] - obstacles) >= 0.2, axis=1)]
-        # argmin keeps the first computed minimum. An exact tie favours the smaller candidate angle.
-        chosen = float(feasible[np.argmin(abs(feasible - target))]) if feasible.size else np.pi / 2
-    return 0.6 * (np.pi / 6 - abs(chosen - target))
+    """Score the post-action sub-goal using Meng Eqs. 5, 6, 8 and 9."""
+    target = float(np.clip(math.atan2(relative_goal[1], relative_goal[0]), -math.pi / 2, math.pi / 2))
+    obstacles = _nearest_heading_bearings(beam_points)
+    if not obstacles.size:
+        return 0.6 * (math.pi / 6)
+    chosen = _select_heading(target, obstacles, HEADING_GRID)
+    return 0.6 * (math.pi / 6 - abs(chosen - target))
 
 
 def reward_outcome(previous, distance, clearance, yaw_rate, contact, timeout, heading):
     """Return the baseline reward components and Gymnasium ending flags."""
     # Thesis §4.6.1 resolves simultaneous endings in this order. A collision still receives ordinary
     # progress, never a success bonus or an extra timeout penalty.
-    collision = contact or clearance <= 0.3
-    success = distance <= 0.3 and not collision
+    # A side impact can occur below the scan plane. It still ends the episode,
+    # while Meng Eq. 3 scores only the measured centre-to-obstacle distance.
+    clearance_breach = clearance <= 0.3
+    collision = contact or clearance_breach
+    success = inside_goal_radius(distance) and not collision
     deadline = timeout and not (collision or success)
     # Only the goal component switches to ±20 on arrival or expiry. Obstacle, turning and heading
     # terms still contribute on the final action.
     components = {
         "goal": 20.0 if success else -20.0 if deadline else 3.2 * (previous - distance),
-        "obstacle": -20.0 if collision else -0.2 * max(1.2 - clearance, 0.0),
-        # Apply the threshold symmetrically to the commanded yaw rate. At ±2 rad/s the penalty
-        # reaches −0.30, below the paper's 0.50 cap in magnitude.
-        "rotation": -min(0.2 * max(abs(yaw_rate) - 0.5, 0.0), 0.5),
+        "obstacle": -20.0 if clearance_breach else -0.2 * max(1.2 - clearance, 0.0),
+        # Meng Eq. 4 tests signed yaw before applying the magnitude-based penalty.
+        "rotation": max(-0.2 * (abs(yaw_rate) - 0.5), -0.5) if yaw_rate > 0.5 else 0.0,
         "heading": heading,
     }
     return components, collision, success, deadline
@@ -94,6 +111,11 @@ class IsaacEpisode:
     odometry = None
     ros_odom = None
     reward_progress = None
+    _reset_scans = HISTORY_FRAMES
+    _check_floor_seams = True
+    _floor_support = None
+    _heading_reward = staticmethod(heading_reward)
+    _reward_outcome = staticmethod(reward_outcome)
 
     def __init__(self, scene, *, max_steps=300, test_room=False, crowd_config=None, crowd_count=None, pose_source="ground-truth"):
         if pose_source == "fused":  # Compatibility with earlier launch scripts.
@@ -155,6 +177,8 @@ class IsaacEpisode:
                 for prim in Usd.PrimRange(stage.GetPrimAtPath("/root/hospital"), Usd.TraverseInstanceProxies())
             ):
                 raise RuntimeError("Hospital payload did not resolve with collision geometry")
+            if self._check_floor_seams and not test_room:
+                self._floor_support = FloorSupport.from_stage(stage, cache)
             # Request reports on every rigid robot link so a bumper impact can end the action even
             # if the scanner looks over the obstacle.
             for prim in Usd.PrimRange(stage.GetPrimAtPath(ROBOT)):
@@ -283,14 +307,22 @@ class IsaacEpisode:
             if a != b:
                 start = header.contact_data_offset
                 end = start + header.num_contact_data
-                # A floor support normal points vertically. Count side impacts.
-                if any(abs(contacts[i].normal[2]) < 0.65 for i in range(start, end)):
+                for i in range(start, end):
+                    point = contacts[i]
+                    if not abs(point.normal[2]) < 0.65:
+                        continue
+                    body = str(self.path_from_id(header.actor1 if a else header.actor0))
+                    # A wheel can generate a lateral normal at a coplanar triangle seam.
+                    # Check the specific collider and point. Never discard an entire header.
+                    if (body == FLOOR and self._floor_support is not None
+                            and str(self.path_from_id(header.collider1 if a else header.collider0)) == FLOOR
+                            and self._floor_support.supports(point.position)):
+                        continue
                     self.contact = True
-                    other = header.actor1 if a else header.actor0
-                    body = str(self.path_from_id(other))
                     # Keep a pedestrian identifier in preference to a simultaneous static hit.
                     if self.contact_body is None or body.startswith(CROWD_ROOT + "/"):
                         self.contact_body = body
+                    break
 
     def _drive(self, linear, angular):
         # A positive yaw makes the right wheel faster. Convert tangential m/s to joint rad/s using
@@ -354,8 +386,7 @@ class IsaacEpisode:
         # raw_points already omits misses. Restrict the measured mask to that compact indexing
         # before slicing.
         points = raw_points[measured[valid]]
-        # Preserve holes for the six-beam reward groups. The raster only needs the compact point
-        # cloud.
+        # Keep the original six-beam groups for heading. Only the raster uses compact points.
         self.heading_beams = np.full((rays, 2), np.nan)
         self.heading_beams[measured] = points
         self.history.append((self.ticks / PHYSICS_HZ, points))
@@ -380,6 +411,16 @@ class IsaacEpisode:
         return np.array([truth[0], truth[1], truth[3]])
 
     def _observation(self, guidance):
+        if self.ticks < 0:
+            raise RuntimeError("Cannot request a policy observation while settling")
+        # A deque's capacity alone cannot rule out partial, stale or duplicated sweeps.
+        # Only the historical replay subclass starts with a shorter window.
+        expected = min(HISTORY_FRAMES, self._reset_scans + self.ticks // SCAN_TICKS)
+        if len(self.history) != expected or any(
+            stamp != (self.ticks - age * SCAN_TICKS) / PHYSICS_HZ
+            for age, (stamp, _) in enumerate(reversed(self.history))
+        ):
+            raise RuntimeError(f"Expected {expected} consecutive LiDAR scans ending at tick {self.ticks}")
         # Keep world pose, pedestrian identities and termination measurements outside the network
         # inputs.
         return {"lidar": temporal_raster(self.history),
@@ -450,7 +491,7 @@ class IsaacEpisode:
         return stationary_rates(rows, 1 / PHYSICS_HZ)
 
     def _settle(self, position, orientation):
-        """Place the robot at rest, settle 30 ticks with a static crowd, take one scan."""
+        """Collect the initial LiDAR window during the static-crowd settling period."""
         self._drive(0, 0)
         # Clear articulation state as well as root velocity. Reusing the last wheel speeds would
         # leak motion into the next initial observation.
@@ -459,17 +500,22 @@ class IsaacEpisode:
         self.robot.set_angular_velocity(np.zeros(3))
         self.robot.set_joint_positions(self.default_joints)
         self.robot.set_joint_velocities(np.zeros_like(self.default_joints))
-        for _ in range(SETTLE_TICKS):
+        self.history.clear()
+        # Time zero is the final settling tick. At 60 Hz the five real sweeps
+        # land on ticks 6, 12, 18, 24 and 30, before any policy action.
+        first_scan = -(self._reset_scans - 1) * SCAN_TICKS
+        for elapsed in range(1, SETTLE_TICKS + 1):
             self.world.step(render=False)
+            self.ticks = elapsed - SETTLE_TICKS
+            if self.ticks >= first_scan and self.ticks % SCAN_TICKS == 0:
+                self._scan()
         if self.imu is not None and self.calibration is None:
             self.calibration = self._calibrate()
             # Repeat normal placement after calibration, including the first reset.
             return self._settle(position, orientation)
-        # Discard the settling period and its contacts. The first observation contains one scan at
-        # episode time zero.
-        self.ticks = self.steps = 0
-        self.history.clear()
-        self.clearance = math.inf
+        # The final sweep supplies clearance and heading beams. Settling
+        # contacts and any preceding episode's actions do not carry over.
+        self.steps = 0
         self.contact = self.done = False
         self.contact_body = None
         # Align once at the commanded spawn, never re-anchor at a target switch.
@@ -489,9 +535,14 @@ class IsaacEpisode:
         if self.reward_progress is not None:
             self.reward_progress.update(pose[:2])
         self.distance = float(np.linalg.norm(pose[:2] - self.goal))
-        self._scan()
-        return self._observation(guidance), {"goal_world_xy": self.goal.copy(), "pose": pose, "guidance_xyyaw": guidance,
-                                         "time_s": self.ticks / PHYSICS_HZ}
+        return self._target_observation(pose, guidance)
+
+    def _target_observation(self, pose, guidance):
+        return self._observation(guidance), {
+            "goal_world_xy": self.goal.copy(), "pose": pose, "guidance_xyyaw": guidance,
+            "time_s": self.ticks / PHYSICS_HZ, "history_scans": len(self.history),
+            "scan_time_s": self.history[-1][0],
+        }
 
     def start_round(self, robot_start, crowd_state, continuation_seed, route, continuations=None):
         """Restore a frozen round state exactly, then apply the reset warm-up."""
@@ -520,8 +571,7 @@ class IsaacEpisode:
             self.reward_progress.update(pose[:2])
         # Re-initialize the Eq. 2 potential so a target switch adds no progress reward.
         self.distance = float(np.linalg.norm(pose[:2] - self.goal))
-        return self._observation(guidance), {"goal_world_xy": self.goal.copy(), "pose": pose, "guidance_xyyaw": guidance,
-                                         "time_s": self.ticks / PHYSICS_HZ}
+        return self._target_observation(pose, guidance)
 
     def crowd_state(self):
         """One row per pedestrian: x, y, z and next-waypoint index, for replay digests."""
@@ -578,9 +628,10 @@ class IsaacEpisode:
             reward_goal = self.reward_progress.sub_goal
         else:
             reward_goal = self.sub_goal
-        parts, collision, success, deadline = reward_outcome(
+        parts, collision, success, deadline = self._reward_outcome(
             self.distance, distance, self.clearance, angular, self.contact, self.steps >= self.max_steps,
-            heading_reward(local_goal((pose[0], pose[1], pose[3]), reward_goal), self.heading_beams),
+            self._heading_reward(local_goal((pose[0], pose[1], pose[3]), reward_goal),
+                                 self.heading_beams),
         )
         self.distance = distance
         # The Meng deadline is part of the task. Retain the historical fixture's

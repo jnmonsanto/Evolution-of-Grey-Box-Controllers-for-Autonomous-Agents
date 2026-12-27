@@ -27,7 +27,7 @@ def scan_points(ranges, angle_min, angle_increment, range_min, range_max,
 
 
 def temporal_raster(history):
-    """Encode up to five recent (time in seconds, Nx2 base-frame points) scans."""
+    """Encode recent (time in seconds, Nx2 base-frame points) scans in one channel."""
     grid = np.zeros((1, GRID_SIZE, GRID_SIZE), dtype=np.float32)
     if not history:
         return grid
@@ -36,8 +36,7 @@ def temporal_raster(history):
     # s, including the newest one.
     recent = [points for stamp, points in history
               if newest - HISTORY_SECONDS - 1e-9 <= stamp <= newest][-HISTORY_FRAMES:]
-    # Right-align a partial history. The reset scan alone gets 5/5, then the next pair gets 4/5 and
-    # 5/5.
+    # Current PPO always supplies five. Right-align shorter probe and archived replay histories.
     first_rank = HISTORY_FRAMES - len(recent) + 1
     for rank, points in enumerate(recent, start=first_rank):
         # Keep each scan in its own robot frame. Floor assigns −5 m to cell 0 and +5 m just outside

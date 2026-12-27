@@ -10,8 +10,8 @@ from stable_baselines3.common.monitor import Monitor
 import torch
 
 from drl_baseline.hospital_navigation import EVALUATION_SEED, endpoint_conflict
-from drl_baseline.policy import MengFigure2Features
-from drl_baseline.ppo_config import MENG_PPO, StepLearningRate, effective_config
+from drl_baseline.policy import MengFigure2Features, MengRolloutMasks, MirroredYawPolicy
+from drl_baseline.ppo_config import MENG_PPO, StepLearningRate, effective_config, meng_policy_kwargs
 from drl_baseline.sequential import classify
 from drl_baseline.training_paths import TrainingPaths, read_index
 
@@ -122,7 +122,7 @@ def validate(backend, model, route, output):
     save(output / "sample.json", dict(route=route.tolist(), route_index=0,
          route_set_seed=EVALUATION_SEED, crowd_seed=CROWD_SEED, starts=initial.tolist()))
     with (output / "validation.jsonl").open("x") as stream:
-        for step in range(1, 601):
+        for step in range(1, backend.max_steps + 1):
             action, _ = model.predict(obs, deterministic=True)
             obs, reward, terminated, truncated, info = backend.step(action)
             row = dict(step=step, action=action.tolist(), reward=float(reward),
@@ -132,7 +132,7 @@ def validate(backend, model, route, output):
             if terminated or truncated:
                 break
         else:
-            raise RuntimeError("No terminal outcome by the 600-action deadline")
+            raise RuntimeError(f"No terminal outcome by the {backend.max_steps}-action deadline")
     # Compare final positions to the initial snapshot. This is net displacement, so a walker
     # returning to its start may have travelled farther.
     moved = np.linalg.norm(backend.pedestrians.positions[:, :2] - initial[:, :2], axis=1)
@@ -155,13 +155,12 @@ def run(backend, output, replay_training=None, *, device):
     schedule = StepLearningRate(STEPS)
     checks = UpdateCheck()
     try:
-        model = PPO("MultiInputPolicy", env, device=device, seed=SEED, learning_rate=schedule,
-                    policy_kwargs=dict(features_extractor_class=MengFigure2Features,
-                                       normalize_images=False, net_arch=dict(pi=[256], vf=[128])),
+        model = PPO(MirroredYawPolicy, env, device=device, seed=SEED, learning_rate=schedule,
+                    policy_kwargs=meng_policy_kwargs(MengFigure2Features),
                     **{k: v for k, v in MENG_PPO.items() if k != "total_timesteps"}, verbose=1)
         check_policy(model, device)
         save(output / "config.json", effective_config(model, schedule))
-        model.learn(total_timesteps=STEPS, callback=checks)
+        model.learn(total_timesteps=STEPS, callback=[MengRolloutMasks(), checks])
         paths.close(complete=True)
         index = read_index(output)
         if [x["actions"] for x in checks.updates] != [512, STEPS]:
@@ -189,7 +188,7 @@ def run(backend, output, replay_training=None, *, device):
         actual = restored.predict(checks.inputs, deterministic=True)[0]
         if not np.isfinite(actual).all() or not np.array_equal(expected, actual):
             raise RuntimeError("Reloaded actions differ or are nonfinite")
-        result = dict(device=device, formal=False, pose_source=backend.pose_source, actions=STEPS, seed=SEED, updates=len(checks.updates),
+        result = dict(device=device, formal=False, target_deadline_actions=backend.max_steps, pose_source=backend.pose_source, actions=STEPS, seed=SEED, updates=len(checks.updates),
                       training_paths_sha256=index["sha256"], replayed_training=replay_training is not None,
                       checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
                       identical_predictions=len(actual),

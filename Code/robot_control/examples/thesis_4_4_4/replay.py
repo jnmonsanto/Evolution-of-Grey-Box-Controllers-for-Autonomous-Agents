@@ -42,7 +42,7 @@ def independent(backend, policy, panel):
                 ticks += 1
             source = dict(first, crowd=crowd.snapshot(),
                           continuations=[list(paths) for paths in crowd.frozen_routes])
-        manifest = dict(robot_start=start, targets=[target])
+        manifest = dict(robot_start=start, targets=[target], protocol=panel["protocol"])
         result = run_round(backend, policy, manifest, source)
         result.update(leg=target["index"], offset_ticks=ticks)
         rounds.append(result)
@@ -142,7 +142,7 @@ def main():
     from drl_baseline import evaluation_manifest as em, train
     # Restrict this diagnostic to the supplied validation panel. The separate formal evaluator owns
     # access to the reserved split.
-    panel = em.load(DATA / "A.json.gz")
+    panel = em.load_archived_panel(DATA / "A.json.gz")
     check(panel["split"] == "validation" and panel["manifest_id"] == "screened-fresh-A",
           "Expected validation panel A")
     from isaacsim import SimulationApp
@@ -155,7 +155,8 @@ def main():
                              active_gpu=args.gpu, physics_gpu=args.gpu, multi_gpu=False, extra_args=extra))
     status = 1
     try:
-        from drl_baseline.isaac_episode import IsaacEpisode, SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ
+        from archived_episode import ArchivedEpisode
+        from drl_baseline.isaac_episode import SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ
         from drl_baseline.usd_assets import fingerprint
         check((SCAN_HZ, HISTORY_FRAMES, ACTION_TICKS, PHYSICS_HZ) == (10, 5, 6, 60), "Timing")
         args.scene, args.crowd_config, args.crowd_count = train.SCENE, train.CROWD_CONFIG, None
@@ -164,8 +165,8 @@ def main():
         args.verified_asset_lock = fingerprint(args.scene)
         check(args.verified_asset_lock == read("assets.json"), "Asset fingerprints differ")
         check(train.manifest_environment(args) == panel["environment"], "Environment differs")
-        backend = IsaacEpisode(args.scene.resolve(), max_steps=600, crowd_config=args.crowd_config,
-                               pose_source="ground-truth")
+        backend = ArchivedEpisode(args.scene.resolve(), max_steps=600, crowd_config=args.crowd_config,
+                                  pose_source="ground-truth")
         try:
             backend.check_routes(panel["targets"])
             check(len(backend.pedestrians.positions) == 34, "Crowd count")
