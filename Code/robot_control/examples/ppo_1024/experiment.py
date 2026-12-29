@@ -10,6 +10,7 @@ from stable_baselines3.common.monitor import Monitor
 import torch
 
 from drl_baseline.hospital_navigation import EVALUATION_SEED, endpoint_conflict
+from drl_baseline.navigation_reward import REWARD_VERSION
 from drl_baseline.policy import MengFigure2Features, MengRolloutMasks, MirroredYawPolicy
 from drl_baseline.ppo_config import MENG_PPO, StepLearningRate, effective_config, meng_policy_kwargs
 from drl_baseline.sequential import classify
@@ -189,6 +190,7 @@ def run(backend, output, replay_training=None, *, device):
         if not np.isfinite(actual).all() or not np.array_equal(expected, actual):
             raise RuntimeError("Reloaded actions differ or are nonfinite")
         result = dict(device=device, formal=False, target_deadline_actions=backend.max_steps, pose_source=backend.pose_source, actions=STEPS, seed=SEED, updates=len(checks.updates),
+                      reward_version=REWARD_VERSION,
                       training_paths_sha256=index["sha256"], replayed_training=replay_training is not None,
                       checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
                       identical_predictions=len(actual),

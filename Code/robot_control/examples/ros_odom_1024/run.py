@@ -19,6 +19,7 @@ sys.path[:0] = [str(EXAMPLES / "thesis_4_4_4"), str(EXAMPLES), str(EXAMPLES.pare
 from records import DATA, check, read, verify
 from drl_baseline.compute import check_cuda, check_policy, select_device
 from drl_baseline.evaluation_manifest import PROTOCOL, TARGET_DEADLINE_ACTIONS
+from drl_baseline.navigation_reward import REWARD_VERSION
 from drl_baseline.ppo_config import short_run_config
 
 
@@ -188,10 +189,15 @@ def fit(world, output, device):
         commands = model.predict(checks.inputs, deterministic=True)[0]
         check(commands.shape == (16, 2) and np.array_equal(
             commands, restored.predict(checks.inputs, deterministic=True)[0]), "Reloaded commands")
-        adam = {int(s["step"]) for s in restored.policy.optimizer.state.values()}
-        check(adam == {80}, "Adam steps")
+        # KL stopping may shorten either rollout update. Verify the actual optimiser clock.
+        adam = {int(s["step"]) for s in model.policy.optimizer.state.values()}
+        reloaded = {int(s["step"]) for s in restored.policy.optimizer.state.values()}
+        check(len(adam) == 1 and adam == reloaded, "Reload changed Adam steps")
+        adam_steps = adam.pop()
+        check(len(checks.updates) <= adam_steps <= STEPS // model.batch_size * model.n_epochs,
+              "Adam steps outside rollout budget")
         return dict(checkpoint=file_sha256(checkpoint), initial=fingerprint(before),
-                    final=fingerprint(after), adam_steps=80, reloaded_commands=16,
+                    final=fingerprint(after), adam_steps=adam_steps, reloaded_commands=16,
                     parameters=sum(v.numel() for v in before.values()), changed=sum(changed),
                     tensors=len(changed), tensors_changed=sum(x > 0 for x in changed))
     finally:
@@ -213,6 +219,7 @@ def validate(world, panel, args):
     checkpoint = args.training / "turtlebot4_ppo.zip"
     trained_on = record.get("device", "cpu")
     check(record["mode"] == "train" and record["pose_source"] == args.pose_source
+          and record.get("reward_version") == REWARD_VERSION
           and trained_on.split(":")[0] == args.device.split(":")[0]
           and record["target_deadline_actions"] == TARGET_DEADLINE_ACTIONS
           and record["panel_sha256"] == panel["sha256"]
@@ -312,7 +319,7 @@ def main():
                 if world.fixed:
                     metrics["schedule_sha256"] = SCHEDULE_SHA256
                 summary = dict(mode=args.mode, pose_source=args.pose_source, formal=False, seed=10,
-                               device=args.device, isaac_gpu=args.gpu,
+                               device=args.device, isaac_gpu=args.gpu, reward_version=REWARD_VERSION,
                                target_deadline_actions=backend.max_steps, panel_sha256=panel["sha256"],
                                **metrics, **world.summary())
             save(args.output / "summary.json", summary)

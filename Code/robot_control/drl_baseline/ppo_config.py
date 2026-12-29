@@ -1,12 +1,11 @@
-"""Meng PPO settings, the agreed learning-rate step and effective-config capture."""
+"""Populated hospital PPO settings and effective-config capture."""
 
 import json
 
-# Meng Table 1; batch 128 from the table, not the prose's 512 (decision log, 2 December 2026).
+# Meng Table 1 gives batch 128. KL stopping and the constant rate are local choices.
 MENG_PPO = {"n_steps": 512, "batch_size": 128, "n_epochs": 10, "gamma": 0.99,
-            "ent_coef": 0.0, "vf_coef": 0.5, "total_timesteps": 512000}
-# Meng Fig. 7 compares these rates. The switch at a particular update is an Isaac study choice.
-INITIAL_LR = 1e-3
+            "ent_coef": 0.0, "vf_coef": 0.5, "target_kl": 0.05, "total_timesteps": 512000}
+INITIAL_LR = 3e-4
 FINAL_LR = 3e-4
 
 
@@ -26,17 +25,16 @@ def short_run_config(reference, device):
     """Use the current actor, encoder and device with the two-rollout configuration."""
     parameters = 3_754_924
     return dict(reference, device=device, policy_class=MENG_POLICY_CLASS, policy_kwargs=meng_policy_kwargs(),
+                learning_rate=StepLearningRate(1024).describe(), target_kl=MENG_PPO["target_kl"],
                 parameter_count=parameters, trainable_parameter_count=parameters,
                 parameter_bytes=4 * parameters)
 
 
 class StepLearningRate:
-    """1e-3 for updates on the first half of the action budget, then 3e-4.
+    """Keep the saved schedule format, with 0.0003 throughout for new fits.
 
-    SB3 evaluates the schedule with progress_remaining = 1 - actions/total after
-    each rollout. With 512-action rollouts and 512,000 actions, updates 1-499
-    use 1e-3; the update at 256,000 actions (update 500) uses 3e-4. The midpoint
-    is an Isaac operationalization of Meng's unspecified step decay.
+    Checkpoints retain their own initial and final rates. The archived replay
+    explicitly requests the original 0.001 initial rate.
     """
 
     def __init__(self, total_timesteps, boundary=None, initial=INITIAL_LR, final=FINAL_LR):

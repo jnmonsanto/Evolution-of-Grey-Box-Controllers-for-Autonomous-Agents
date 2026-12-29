@@ -23,13 +23,15 @@ def repeat(backend, panel, output):
     # should stop the comparison immediately.
     paths = TrainingPaths(backend, output, STEPS, SEED, DATA)
     env = Monitor(Hospital(backend, paths), filename=str(output / "episodes"))
-    schedule = StepLearningRate(STEPS)
+    # Preserve the recorded initial rate and disabled KL stopping for the 21 December replay.
+    schedule = StepLearningRate(STEPS, initial=0.001)
     checks = UpdateCheck()
     try:
         model = PPO("MultiInputPolicy", env, device="cpu", seed=SEED, learning_rate=schedule,
                     policy_kwargs=dict(features_extractor_class=MengFigure2Features,
                                        normalize_images=False, net_arch=dict(pi=[256], vf=[128])),
-                    **{k: v for k, v in MENG_PPO.items() if k != "total_timesteps"}, verbose=1)
+                    **{k: v for k, v in MENG_PPO.items() if k not in ("total_timesteps", "target_kl")},
+                    verbose=1)
         # Compare effective SB3 defaults as well as the settings passed explicitly in the
         # constructor.
         check(effective_config(model, schedule) == read("effective-config.json"), "PPO settings differ")

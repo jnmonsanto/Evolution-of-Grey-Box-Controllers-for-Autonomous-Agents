@@ -171,6 +171,10 @@ class ModeConsistencyTests(unittest.TestCase):
         data = Path(__file__).resolve().parents[2] / "examples/thesis_4_4_4/data"
         reference = json.loads((data / "effective-config.json").read_text())
         self.assertEqual(effective_config(model, schedule), short_run_config(reference, "cpu"))
+        self.assertEqual(model.target_kl, .05)
+        self.assertEqual(model.lr_schedule(1.), .0003)
+        self.assertIsNone(reference["target_kl"])
+        self.assertEqual(reference["learning_rate"], StepLearningRate(1024, initial=.001).describe())
         # Exercise SB3's actual collection and update lifecycle with a small synthetic rollout.
         model = PPO(MirroredYawPolicy, env, seed=10, device="cpu", n_steps=4, batch_size=4,
                     n_epochs=1, policy_kwargs=meng_policy_kwargs(MengFigure2Features))
@@ -262,11 +266,11 @@ class LearningRateTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from drl_baseline.ppo_config import StepLearningRate
+        from drl_baseline.ppo_config import MENG_PPO, StepLearningRate
 
         total = 512000
         model = PPO("MlpPolicy", DeadlineFixture(True), n_steps=512, batch_size=128,
-                    learning_rate=StepLearningRate(total), seed=10, device="cpu")
+                    learning_rate=StepLearningRate(total), target_kl=MENG_PPO["target_kl"], seed=10, device="cpu")
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "policy"
             model.save(checkpoint)
@@ -274,8 +278,9 @@ class LearningRateTests(unittest.TestCase):
             from stable_baselines3.common.logger import configure
 
             reloaded.set_logger(configure(format_strings=[]))
-            for actions, expected in ((255488, 0.001), (256000, 0.0003), (256512, 0.0003)):
+            self.assertEqual(reloaded.target_kl, .05)
+            for actions in (512, 255488, 256000, 256512, total):
                 # Use SB3's post-rollout progress clock and LR setter, without an optimizer step.
                 reloaded._update_current_progress_remaining(actions, total)
                 reloaded._update_learning_rate(reloaded.policy.optimizer)
-                self.assertEqual(reloaded.policy.optimizer.param_groups[0]["lr"], expected)
+                self.assertEqual(reloaded.policy.optimizer.param_groups[0]["lr"], .0003)

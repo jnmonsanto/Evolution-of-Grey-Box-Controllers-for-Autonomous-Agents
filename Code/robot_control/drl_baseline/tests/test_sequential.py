@@ -191,8 +191,10 @@ class TourTests(unittest.TestCase):
             with self.assertRaisesRegex(ManifestError, "hash mismatch"):
                 load(path)
 
-    def test_learning_rate_fixed_boundary(self):
-        schedule = StepLearningRate(512000)
+    def test_learning_rate_and_historical_boundary(self):
+        current = StepLearningRate(512000)
+        self.assertTrue(all(current(1 - k / 1000) == .0003 for k in range(1001)))
+        schedule = StepLearningRate(512000, initial=.001)
         for actions, expected in ((255999, 0.001), (256000, 0.0003), (256001, 0.0003)):
             self.assertEqual(schedule(1 - actions / 512000), expected)
 

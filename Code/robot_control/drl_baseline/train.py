@@ -249,7 +249,9 @@ def verify_meng(backend):
             if not (terminated or truncated):
                 decision = step["reward_decision"]
                 cap = 3.2 * max(0., min(decision["gain"], decision["sub_gain"]))
-                assert parts["heading"] == min(decision["raw_heading"], cap)
+                capped = min(decision["raw_heading"], cap)
+                assert 0. <= decision["progress_scale"] <= 1.
+                assert parts["heading"] == (capped * decision["progress_scale"] if capped > 0 else capped)
             counts.append(backend.crowd_beams)
             if terminated or truncated:
                 break
@@ -411,11 +413,12 @@ def train(backend, args, scenarios):
     policy_kwargs = {"features_extractor_class": MengFeatures, "normalize_images": False}
     if backend.navigation:
         policy_kwargs = meng_policy_kwargs(MengFigure2Features)
-    # The static fixture keeps its historical constant rate; Meng uses the agreed step.
+    # The static fixture keeps its historical rate and disabled KL stopping.
     schedule = StepLearningRate(args.steps) if backend.navigation else None
     recipe = {key: MENG_PPO[key] for key in ("n_epochs", "gamma", "ent_coef", "vf_coef")}
-    # With one environment, 512 actions supply four minibatches per epoch. Ten epochs give 40 Adam
-    # steps per rollout, even when that rollout spans several episodes.
+    if backend.navigation:
+        recipe["target_kl"] = MENG_PPO["target_kl"]
+    # Four minibatches per epoch give at most 40 Adam steps per populated rollout.
     model = PPO(
         MirroredYawPolicy if backend.navigation else "MultiInputPolicy", env, device=args.device, seed=args.seed,
         n_steps=args.rollout, batch_size=args.batch_size,

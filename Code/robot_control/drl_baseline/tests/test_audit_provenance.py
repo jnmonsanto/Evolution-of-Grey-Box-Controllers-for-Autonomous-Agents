@@ -285,6 +285,8 @@ class CheckpointTests(unittest.TestCase):
             (lambda d: d["config"].update(policy_class="stable_baselines3.common.policies.MultiInputActorCriticPolicy"),
              "full Meng recipe"),
             (lambda d: d["config"].update(batch_size=512), "full Meng recipe"),
+            (lambda d: d["config"].update(target_kl=None), "full Meng recipe"),
+            (lambda d: d["config"]["learning_rate"].update(initial=.001), "full Meng recipe"),
             (lambda d: d["config"].update(learning_rate=0.001), "full Meng recipe"),
             (lambda d: d["parameters"].update(crowd_count=0), "training environment disagrees"),
             (lambda d: d["environment"].update(scene_sha256="9" * 64), "training environment disagrees"),
@@ -427,6 +429,10 @@ class CheckpointTests(unittest.TestCase):
                                       "asset_lock_sha256": "b" * 64, "crowd_count": 34})
             with patch.object(PPO, "learn", stepped_without_optimizer):
                 train.train(StubBackend(), args, None)
+            settings = json.loads((output / "effective-config.json").read_text())
+            self.assertEqual(settings["target_kl"], .05)
+            self.assertEqual(settings["learning_rate"]["initial"], .0003)
+            self.assertEqual(settings["learning_rate"]["final"], .0003)
             routes = [json.loads(line) for line in (output / "training-routes.jsonl").read_text().splitlines()]
             actions = (output / "training-actions.jsonl").read_text().splitlines()
             self.assertEqual(json.loads(actions[0])["reward_decision"]["credit"], {"4": .5})

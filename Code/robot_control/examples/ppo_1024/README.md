@@ -37,7 +37,7 @@ cat "$work/run/summary.json"
 python3 "$example/check_run.py" "$work/run"
 ```
 
-[The launcher](run.py) opens Isaac headlessly. [The experiment](experiment.py) uses the [hospital backend](../../drl_baseline/isaac_episode.py), [Meng feature extractor](../../drl_baseline/policy.py) and [PPO settings](../../drl_baseline/ppo_config.py). The seed is 10, with two rollouts of 512 actions, minibatches of 128, ten epochs per rollout and a learning rate of 0.001. The actor and critic use hidden layers of 256 and 128 units respectively.
+[The launcher](run.py) opens Isaac headlessly. [The experiment](experiment.py) uses the [hospital backend](../../drl_baseline/isaac_episode.py), [Meng feature extractor](../../drl_baseline/policy.py) and [PPO settings](../../drl_baseline/ppo_config.py). The seed is 10, with two rollouts of 512 actions, minibatches of 128, up to ten epochs per rollout, a constant learning rate of 0.0003 and `target_kl=0.05`. The [reward and PPO walkthrough](../../drl_baseline/WALKTHROUGH.md#5-why-an-action-earned-its-reward) explains how predicted clearance affects progress credit and when PPO can end an update early. The actor and critic use hidden layers of 256 and 128 units respectively.
 
 Fresh fits restore the clipped relative sub-goal in metres at the first goal layer. The observation in the journal stays normalised. The saved `goal_units` setting preserves that distinction on reload. Earlier checkpoints without the setting use the stored coordinates directly.
 

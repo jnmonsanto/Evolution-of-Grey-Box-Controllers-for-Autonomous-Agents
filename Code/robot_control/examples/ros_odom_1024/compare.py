@@ -17,6 +17,7 @@ EXAMPLES = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(EXAMPLES / "thesis_4_4_4"), str(EXAMPLES.parent)]
 from records import DATA, check, read, verify
 from drl_baseline.evaluation_manifest import TARGET_DEADLINE_ACTIONS, file_sha256, load, load_archived_panel
+from drl_baseline.navigation_reward import REWARD_VERSION
 from drl_baseline.ppo_config import short_run_config
 from drl_baseline.odometry import goal_input
 from drl_baseline.ros_odometry import route_pose
@@ -111,6 +112,9 @@ def audit_trace(folder, summary, routes):
                 check(abs(gain - decision["gain"]) < 1e-12 and abs(local - decision["sub_gain"]) < 1e-12,
                       "Incorrect movement in reward")
                 heading = decision["raw_heading"]
+                scale = decision["progress_scale"] if summary.get("reward_version") == REWARD_VERSION else 1.
+                check(0. <= scale <= 1. and (scale == 1. or (decision["prior"] and not (hit or arrival or timeout))),
+                      "Invalid progress multiplier")
                 cost = bonus = 0.
                 if hit:
                     check(parts["obstacle"] == -20., "Missing contact or clearance penalty")
@@ -120,6 +124,10 @@ def audit_trace(folder, summary, routes):
                     if cost < 0:
                         value, heading = min(value, 0.), min(heading, 0.)
                     else:
+                        if value > 0:
+                            value *= scale
+                        if heading > 0:
+                            heading *= scale
                         bonus = sum(decision["credit"].values())
                 check(abs(parts["heading"] - heading) < 1e-12 and parts["conflict"] == cost
                       and parts["avoidance"] == bonus, "Adapted reward mismatch")
@@ -149,7 +157,13 @@ def compare_training(folder):
     index = read_index(folder)
     expected = dict(read("effective-config.json"), device=info.get("device", "cpu"))
     if "target_deadline_actions" in info:
-        expected = short_run_config(expected, expected["device"])
+        current = short_run_config(expected, expected["device"])
+        if "reward_version" not in info:
+            # The previous six-term traces used the original schedule without KL stopping.
+            current.update(learning_rate=expected["learning_rate"], target_kl=expected["target_kl"])
+        else:
+            check(info["reward_version"] == REWARD_VERSION, "Unknown reward version")
+        expected = current
         panel = load(folder / "validation.json.gz")
         check(info["target_deadline_actions"] == TARGET_DEADLINE_ACTIONS
               and panel["sha256"] == info["panel_sha256"], "Training panel or target deadline")
@@ -212,8 +226,8 @@ def compare_validation(folder, mode, fit):
     check(info["mode"] == mode and all(info[k] == fit[k] for k in
           ("checkpoint", "final", "pose_source", "seed")), "Validation model or source mismatch")
     rounds = get(folder, "rounds.json")
-    check(all(info.get(k) == fit.get(k) for k in ("panel_sha256", "target_deadline_actions")),
-          "Validation panel or target deadline differs from training")
+    check(all(info.get(k) == fit.get(k) for k in ("panel_sha256", "target_deadline_actions", "reward_version")),
+          "Validation panel, target deadline or reward version differs from training")
     panel = load_archived_panel(DATA / "A.json.gz")
     routes = {t["index"]: t["route"] for t in panel["targets"]}
     attempted = [(r, t) for r in rounds for t in r["targets"] if t["status"] == "attempted"]

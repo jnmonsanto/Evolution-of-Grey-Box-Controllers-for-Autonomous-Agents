@@ -11,7 +11,7 @@ import numpy as np
 
 from .hospital_navigation import CROWD_HEIGHT, CROWD_RADIUS
 
-REWARD_VERSION = "meng-progress-clearance-v1"
+REWARD_VERSION = "meng-progress-clearance-v2"
 LIMIT = 0.30
 ZONE = 1.20
 GAIN = 3.2
@@ -64,10 +64,23 @@ def arc(yaw, command):
     return offset[:, None] * np.column_stack((np.cos(yaw + half), np.sin(yaw + half)))
 
 
-def forecast(x, yaw, drift, walkers, velocity, radius, ids, command):
-    """Compare motion, holding still and continuing the previous measured drift."""
+def progress_fraction(hold, keep, chosen):
+    """Fraction of one walker's predicted shortfall recovered beyond both alternatives."""
+    if keep > LIMIT or chosen > LIMIT:
+        return 1.
+    reference = max(hold, keep)
+    if reference >= LIMIT or chosen <= reference:
+        return 0.
+    return min(1., float((chosen - reference) / (LIMIT - reference)))
+
+
+def forecast(x, yaw, drift, walkers, velocity, radius, ids, command, *, with_scale=False):
+    """Compare the command with holding and continuing measured drift for each visible walker.
+
+    The default three outputs keep existing trajectory readers compatible.
+    """
     if not ids:
-        return {}, set(), set()
+        return ({}, set(), set(), 1.) if with_scale else ({}, set(), set())
     delta = walkers[ids, :2] - x
     future = delta[:, None, :] + HORIZON[None, :, None] * velocity[ids, None, :]
 
@@ -82,6 +95,9 @@ def forecast(x, yaw, drift, walkers, velocity, radius, ids, command):
     prior = {j for j, k in zip(ids, keep) if k <= LIMIT}
     created = {j for j, k, h, c in zip(ids, keep, hold, chosen)
                if k > LIMIT and h > LIMIT and c <= LIMIT}
+    if with_scale:
+        scale = min(progress_fraction(h, k, c) for h, k, c in zip(hold, keep, chosen, strict=True))
+        return worse, prior, created, scale
     return worse, prior, created
 
 
@@ -124,7 +140,7 @@ class Crossings:
         return credit
 
 
-def score(raw, gain, sub_gain, worst, credit, collision, arrival, timeout):
+def score(raw, gain, sub_gain, worst, credit, collision, arrival, timeout, *, progress_scale=1.):
     """Apply the adaptation once, preserving the existing ending precedence."""
     out = dict(raw, conflict=0., avoidance=0.)
     if collision:
@@ -136,6 +152,9 @@ def score(raw, gain, sub_gain, worst, credit, collision, arrival, timeout):
             out["heading"] = min(0., out["heading"])
             out["conflict"] = -GAIN * worst
         else:
+            for term in ("goal", "heading"):
+                if out[term] > 0:
+                    out[term] *= progress_scale
             out["avoidance"] = float(sum(credit.values()))
     return out
 
@@ -153,14 +172,19 @@ class NavigationReward:
         # Hold the pre-action guidance point fixed even if the lookahead advanced.
         sub_gain = math.dist(position, old["subgoal"]) - math.dist(end, old["subgoal"])
         gain = old["distance"] - new["distance"]
-        worse, prior, created = forecast(position, p[3], self.drift, old["feet"], old["velocity"],
-                                         old["radius"], old["visible"], command)
+        worse, prior, created, scale = forecast(
+            position, p[3], self.drift, old["feet"], old["velocity"],
+            old["radius"], old["visible"], command, with_scale=True)
         self.drift = (end - position) * (PHYSICS_HZ / ACTION_TICKS)
+        terminal = collision or success or timeout
+        if terminal:
+            scale = 1.
         credit = self.crossings.update(prior, created, worse, old["gaps"], new["gaps"],
                                        old["distance"], new["distance"], old["progress"], new["progress"],
-                                       collision or success or timeout)
-        parts = score(terms, gain, sub_gain, max(worse.values(), default=0.), credit, collision, success, timeout)
-        details = dict(gain=gain, sub_gain=sub_gain, worse=worse, prior=sorted(prior),
+                                       terminal)
+        parts = score(terms, gain, sub_gain, max(worse.values(), default=0.), credit,
+                      collision, success, timeout, progress_scale=scale)
+        details = dict(gain=gain, sub_gain=sub_gain, progress_scale=scale, worse=worse, prior=sorted(prior),
                        created=sorted(created), credit=credit, visible=old["visible"],
                        raw_heading=float(terms["heading"]), progress=new["progress"])
         return parts, details

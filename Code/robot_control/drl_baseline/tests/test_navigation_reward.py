@@ -7,7 +7,9 @@ import unittest
 import numpy as np
 
 from drl_baseline.isaac_episode import reward_outcome
-from drl_baseline.navigation_reward import Crossings, arc, current_velocity, forecast, radii, score
+from drl_baseline.navigation_reward import (
+    Crossings, NavigationReward, arc, current_velocity, forecast, progress_fraction, radii, score,
+)
 from examples.thesis_4_4_4.archived_episode import ArchivedEpisode
 import test_isaac_episode as fixtures
 
@@ -35,6 +37,49 @@ class RewardTests(unittest.TestCase):
         for command in ((-1, 0), (-1, 1)):
             self.assertEqual(forecast(x, 0, x, feet, v, np.array([.25]), [0], command), ({}, {0}, set()))
         self.assertEqual(forecast(x, 0, x, feet, v, np.array([.25]), [], (1, 0)), ({}, set(), set()))
+
+    def test_fraction_requires_a_shared_breach_and_improvement_on_both_alternatives(self):
+        for hold, keep, chosen, expected in (
+            (.10, .20, .23, .30), (.20, .10, .23, .30), (.27, .20, .23, 0.),
+            (.12, .25, .24, 0.), (.20, .20, .20, 0.), (.31, .25, .26, 0.),
+            (.30, .30, .30, 0.), (.10, .20, .30, 1.), (.10, .31, .20, 1.),
+            (.10, .20, .31, 1.),
+        ):
+            self.assertAlmostEqual(progress_fraction(hold, keep, chosen), expected)
+
+    def test_only_positive_nonterminal_progress_is_scaled_after_heading_cap(self):
+        base = dict(goal=.064, heading=.3, obstacle=-.1, rotation=-.2)
+        def scaled(worst=0., collision=False, arrival=False, timeout=False, fraction=.25):
+            return score(base, .02, .01, worst, {0: .5, 1: 1.}, collision, arrival, timeout,
+                         progress_scale=fraction)
+        self.assertEqual(scaled(), dict(goal=.016, heading=.008, obstacle=-.1, rotation=-.2,
+                                        conflict=0., avoidance=1.5))
+        for flags in (dict(worst=.1), dict(collision=True), dict(arrival=True), dict(timeout=True)):
+            self.assertEqual(scaled(**flags), scaled(**flags, fraction=1.))
+        base.update(goal=-.04, heading=-.1)
+        self.assertEqual(scaled(fraction=0.), scaled(fraction=1.))
+
+    def test_least_recovered_visible_conflict_controls_the_logged_multiplier(self):
+        # Two walkers approaching from behind. Holding, drifting and the command leave
+        # 0.10/0.20/0.23 m for the first and 0.05/0.15/0.18 m for the second.
+        old = dict(pose=np.zeros(4), subgoal=[.5, 0.], distance=4., progress=1.,
+                   feet=np.array([[-1.35, 0., 0.], [-1.30, 0., 0.]]),
+                   velocity=np.array([[.5, 0.], [.5, 0.]]), radius=np.array([.25, .25]),
+                   gaps=np.array([1.10, 1.05]))
+        new = dict(pose=np.array([.0065, 0., 0., 0.]), distance=3.9935, progress=1.0065,
+                   gaps=np.array([1.0565, 1.0065]))
+        raw = dict(goal=.0208, heading=.3, obstacle=-.1, rotation=0.)
+        for ids, collision, expected in (([], False, 1.), ([0], False, .3), ([0, 1], False, .2),
+                                         ([1, 0], False, .2), ([0, 1], True, 1.)):
+            reward = NavigationReward()
+            reward.drift = np.array([.05, 0.])
+            parts, log = reward.evaluate(dict(old, visible=ids), new, [-.74, 0.], raw,
+                                         collision, False, False)
+            self.assertAlmostEqual(log["progress_scale"], expected)
+            self.assertAlmostEqual(parts["goal"], .0208 * expected)
+            self.assertAlmostEqual(parts["heading"], .3 if collision else .0208 * expected)
+            self.assertEqual(parts["conflict"], 0.)
+            json.dumps(log, allow_nan=False)
 
     def test_two_people_use_worst_extra_shortfall_and_veto_credit(self):
         x = np.zeros(2)
